@@ -6,6 +6,7 @@ export function filterByDateRange<
   if (dateRange === 'all') return data;
 
   const now = new Date();
+  const nowTime = now.getTime();
   const msInDay = 24 * 60 * 60 * 1000;
 
   return data.filter((item) => {
@@ -13,18 +14,19 @@ export function filterByDateRange<
     const dateStr = item.submittedDate || item.fundedDate || item.settledDate;
     if (!dateStr) return true; // If no date, keep it
 
-    const recordDate = new Date(dateStr);
+    const recordTime = new Date(dateStr).getTime();
+    const ageMs = nowTime - recordTime;
 
     if (dateRange === '90') {
-      return now.getTime() - recordDate.getTime() <= 90 * msInDay;
+      return ageMs >= 0 && ageMs <= 90 * msInDay;
     }
 
     if (dateRange === '365') {
-      return now.getTime() - recordDate.getTime() <= 365 * msInDay;
+      return ageMs >= 0 && ageMs <= 365 * msInDay;
     }
 
     if (dateRange === 'custom' && customStart && customEnd) {
-      return recordDate >= customStart && recordDate <= customEnd;
+      return recordTime >= customStart.getTime() && recordTime <= customEnd.getTime();
     }
 
     return true;

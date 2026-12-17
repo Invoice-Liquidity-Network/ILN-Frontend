@@ -10,6 +10,7 @@ import {
 describe('filterByDateRange', () => {
   const now = new Date();
   const daysAgo = (n: number) => new Date(now.getTime() - n * 86400000).toISOString();
+  const daysFromNow = (n: number) => new Date(now.getTime() + n * 86400000).toISOString();
 
   it('returns everything unchanged for "all"', () => {
     const data = [{ submittedDate: daysAgo(1000) }];
@@ -28,6 +29,19 @@ describe('filterByDateRange', () => {
   it('filters to the last 365 days', () => {
     const data = [{ submittedDate: daysAgo(300) }, { submittedDate: daysAgo(400) }];
     expect(filterByDateRange(data, '365')).toHaveLength(1);
+  });
+
+  it('excludes future-dated records from 90-day and 365-day windows', () => {
+    const data = [
+      { submittedDate: daysFromNow(2) },
+      { submittedDate: daysAgo(10) },
+      { submittedDate: daysAgo(300) },
+    ];
+    expect(filterByDateRange(data, '90')).toEqual([{ submittedDate: daysAgo(10) }]);
+    expect(filterByDateRange(data, '365')).toEqual([
+      { submittedDate: daysAgo(10) },
+      { submittedDate: daysAgo(300) },
+    ]);
   });
 
   it('filters to a custom range when both bounds are given', () => {
