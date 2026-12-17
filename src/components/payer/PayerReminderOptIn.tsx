@@ -3,28 +3,25 @@
 import { useState, useEffect } from 'react';
 import { useWallet } from '@/context/WalletContext';
 import { useToast } from '@/context/ToastContext';
-import { supabase } from '@/lib/supabase';
+import { fetchReminderPreference } from '@/lib/reminders/client';
 
 export default function PayerReminderOptIn() {
   const { address, isConnected } = useWallet();
   const { addToast } = useToast();
   const [email, setEmail] = useState('');
   const [enabled, setEnabled] = useState(false);
+  // Only the masked destination is loaded; the full email is never read back (#1395).
+  const [savedEmail, setSavedEmail] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const loadPreference = async () => {
     setLoading(true);
     try {
-      const { data } = await supabase
-        .from('reminder_preferences')
-        .select('email, enabled')
-        .eq('address', address)
-        .maybeSingle();
-
-      if (data) {
-        setEmail(data.email);
-        setEnabled(data.enabled);
+      const preference = await fetchReminderPreference(address);
+      if (preference.exists) {
+        setSavedEmail(preference.maskedEmail);
+        setEnabled(preference.enabled);
       }
     } catch (error) {
       console.error('Error loading preference:', error);
@@ -111,6 +108,12 @@ export default function PayerReminderOptIn() {
       <p className="text-sm text-on-surface-variant mb-6">
         Get notified 72h and 24h before your invoices are due.
       </p>
+
+      {savedEmail && !loading && (
+        <p className="text-xs text-on-surface-variant mb-4">
+          Reminders are sent to <span className="font-mono">{savedEmail}</span>. Enter the email again to change it.
+        </p>
+      )}
 
       {loading ? (
         <div className="animate-pulse space-y-4">

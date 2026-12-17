@@ -93,6 +93,15 @@ export function verifySEP10Challenge(
       config.webAuthDomain
     );
 
+    // The SDK does not reject an expired challenge on read or signer checks
+    // (verified against @stellar/stellar-sdk 15.0.1), so enforce the window here.
+    // The database consume step also rejects expired rows, but that is a second
+    // line of defence, not the only check (#1334).
+    const maxTime = Number(challenge.tx.timeBounds?.maxTime ?? 0);
+    if (!maxTime || maxTime * 1000 <= Date.now()) {
+      throw new AuthenticationError('challenge_expired', 'The authentication challenge expired');
+    }
+
     if (challenge.clientAccountID !== account) {
       throw new AuthenticationError(
         'authorization_denied',
