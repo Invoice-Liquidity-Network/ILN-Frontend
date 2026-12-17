@@ -72,33 +72,48 @@ export async function purgeStaleFinancialCaches(
   let checkedCaches = 0;
   let deletedEntries = 0;
 
+  let cacheNames: string[] = [];
   try {
-    const cacheNames = await storage.keys();
-    for (const cacheName of cacheNames) {
-      const isSensitiveCache =
-        (STALE_SENSITIVE_CACHE_NAMES as readonly string[]).includes(cacheName) ||
-        cacheName.startsWith('next-data') ||
-        cacheName.startsWith('apis');
+    cacheNames = await storage.keys();
+  } catch {
+    // CacheStorage may be unavailable or denied in restricted contexts; degrade cleanly.
+    return { checkedCaches, deletedEntries };
+  }
 
-      if (!isSensitiveCache) {
-        continue;
-      }
+  // Each cache is handled independently. A failure in one cache (denied open,
+  // a throwing delete) must not stop the others from being purged, otherwise
+  // stale financial data survives in every cache after the failing one (#1342).
+  for (const cacheName of cacheNames) {
+    const isSensitiveCache =
+      (STALE_SENSITIVE_CACHE_NAMES as readonly string[]).includes(cacheName) ||
+      cacheName.startsWith('next-data') ||
+      cacheName.startsWith('apis');
 
+    if (!isSensitiveCache) {
+      continue;
+    }
+
+    try {
       checkedCaches += 1;
       const cache = await storage.open(cacheName);
       const requests = await cache.keys();
 
       for (const req of requests) {
-        if (isFinancialApiUrl(req.url) || isFinancialDocumentUrl(req.url)) {
+        if (!isFinancialApiUrl(req.url) && !isFinancialDocumentUrl(req.url)) {
+          continue;
+        }
+        try {
           const removed = await cache.delete(req);
           if (removed) {
             deletedEntries += 1;
           }
+        } catch {
+          // Leave this entry for the next run; keep purging the rest.
         }
       }
+    } catch {
+      // This cache could not be opened or listed; move on to the next one.
     }
-  } catch {
-    // CacheStorage may be unavailable or denied in restricted contexts; degrade cleanly.
   }
 
   return { checkedCaches, deletedEntries };
