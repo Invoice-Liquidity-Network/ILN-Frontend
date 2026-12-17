@@ -9,25 +9,22 @@ vi.mock('@/context/WalletContext', () => ({
   useWallet: () => walletState,
 }));
 
-const upsertMock = vi.fn();
-const updateEqMock = vi.fn();
-const updateMock = vi.fn(() => ({ eq: updateEqMock }));
-const fromMock = vi.fn(() => ({ upsert: upsertMock, update: updateMock }));
-
-vi.mock('@/lib/supabase', () => ({
-  supabase: { from: (...args: unknown[]) => fromMock(...args) },
+// Reminder sync goes through the API client, never the reminder tables (#1395).
+const saveReminderPreferenceMock = vi.fn();
+const setReminderEnabledMock = vi.fn();
+vi.mock('@/lib/reminders/client', () => ({
+  saveReminderPreference: (...args: unknown[]) => saveReminderPreferenceMock(...args),
+  setReminderEnabled: (...args: unknown[]) => setReminderEnabledMock(...args),
 }));
 
 describe('useLPSettings', () => {
   beforeEach(() => {
     localStorage.clear();
     walletState.address = null;
-    upsertMock.mockReset();
-    upsertMock.mockResolvedValue({ error: null });
-    updateEqMock.mockReset();
-    updateEqMock.mockResolvedValue({ error: null });
-    updateMock.mockClear();
-    fromMock.mockClear();
+    saveReminderPreferenceMock.mockReset();
+    saveReminderPreferenceMock.mockResolvedValue(undefined);
+    setReminderEnabledMock.mockReset();
+    setReminderEnabledMock.mockResolvedValue(undefined);
   });
 
   it('loads default settings when nothing is stored', () => {
@@ -59,6 +56,7 @@ describe('useLPSettings', () => {
       lp: false,
       governance: true,
       reputation: true,
+      admin: true,
     });
   });
 
@@ -93,12 +91,13 @@ describe('useLPSettings', () => {
       lp: true,
       governance: false,
       reputation: true,
+      admin: true,
     });
     const stored = JSON.parse(localStorage.getItem(SETTINGS_KEY)!);
     expect(stored.notificationPreferences.categories.governance).toBe(false);
   });
 
-  it('syncs an enabled email preference to Supabase when a wallet is connected', async () => {
+  it('syncs an enabled email preference through the API when a wallet is connected', async () => {
     walletState.address = 'GLPADDRESS';
     const { result } = renderHook(() => useLPSettings());
 
@@ -106,26 +105,23 @@ describe('useLPSettings', () => {
       result.current.updateNotificationPreferences({ emailEnabled: true, email: 'lp@example.com' })
     );
 
-    await waitFor(() => expect(fromMock).toHaveBeenCalledWith('reminder_preferences'));
-    expect(upsertMock).toHaveBeenCalledWith(
-      expect.objectContaining({ address: 'GLPADDRESS', email: 'lp@example.com', enabled: true })
+    await waitFor(() =>
+      expect(saveReminderPreferenceMock).toHaveBeenCalledWith('GLPADDRESS', 'lp@example.com', true)
     );
-    expect(updateMock).not.toHaveBeenCalled();
+    expect(setReminderEnabledMock).not.toHaveBeenCalled();
   });
 
-  it('syncs a disabled email preference to Supabase when a wallet is connected', async () => {
+  it('syncs a disabled email preference through the API when a wallet is connected', async () => {
     walletState.address = 'GLPADDRESS';
     const { result } = renderHook(() => useLPSettings());
 
     act(() => result.current.updateNotificationPreferences({ emailEnabled: false }));
 
-    await waitFor(() => expect(fromMock).toHaveBeenCalledWith('reminder_preferences'));
-    expect(updateMock).toHaveBeenCalledWith(expect.objectContaining({ enabled: false }));
-    expect(updateEqMock).toHaveBeenCalledWith('address', 'GLPADDRESS');
-    expect(upsertMock).not.toHaveBeenCalled();
+    await waitFor(() => expect(setReminderEnabledMock).toHaveBeenCalledWith('GLPADDRESS', false));
+    expect(saveReminderPreferenceMock).not.toHaveBeenCalled();
   });
 
-  it('does not call Supabase when there is no connected wallet', () => {
+  it('does not sync when there is no connected wallet', () => {
     walletState.address = null;
     const { result } = renderHook(() => useLPSettings());
 
@@ -133,12 +129,14 @@ describe('useLPSettings', () => {
       result.current.updateNotificationPreferences({ emailEnabled: true, email: 'lp@example.com' })
     );
 
-    expect(fromMock).not.toHaveBeenCalled();
+    expect(saveReminderPreferenceMock).not.toHaveBeenCalled();
+    expect(setReminderEnabledMock).not.toHaveBeenCalled();
   });
 
-  it('logs an error when the Supabase upsert fails', async () => {
+  it('logs an error when the API sync fails', async () => {
     walletState.address = 'GLPADDRESS';
-    upsertMock.mockResolvedValue({ error: { message: 'network down' } });
+    const failure = new Error('Failed to save reminder preference (500)');
+    saveReminderPreferenceMock.mockRejectedValue(failure);
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     const { result } = renderHook(() => useLPSettings());
@@ -147,9 +145,10 @@ describe('useLPSettings', () => {
     );
 
     await waitFor(() => {
-      expect(consoleError).toHaveBeenCalledWith('Failed to sync email preference to Supabase', {
-        message: 'network down',
-      });
+      expect(consoleError).toHaveBeenCalledWith(
+        'Failed to sync email preference to the server',
+        failure
+      );
     });
     consoleError.mockRestore();
   });
