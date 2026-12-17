@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { supabase } from '@/lib/supabase';
+import { saveReminderPreference, setReminderEnabled } from '@/lib/reminders/client';
 import { useWallet } from '@/context/WalletContext';
 import type { NotificationCategory } from '@/context/NotificationContext';
 
@@ -86,30 +86,15 @@ export function useLPSettings() {
       setSettings(updated);
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(updated));
 
+      // Sync through /api/reminders so the browser never touches the reminder tables (#1395).
       if (updatedPrefs.emailEnabled && updatedPrefs.email && address) {
-        supabase
-          .from('reminder_preferences')
-          .upsert({
-            address,
-            email: updatedPrefs.email,
-            enabled: true,
-            updated_at: new Date().toISOString(),
-          })
-          .then(({ error }: { error: { message: string } | null }) => {
-            if (error) {
-              console.error('Failed to sync email preference to Supabase', error);
-            }
-          });
+        saveReminderPreference(address, updatedPrefs.email, true).catch((error: unknown) => {
+          console.error('Failed to sync email preference to the server', error);
+        });
       } else if (!updatedPrefs.emailEnabled && address) {
-        supabase
-          .from('reminder_preferences')
-          .update({ enabled: false, updated_at: new Date().toISOString() })
-          .eq('address', address)
-          .then(({ error }: { error: { message: string } | null }) => {
-            if (error) {
-              console.error('Failed to sync email preference to Supabase', error);
-            }
-          });
+        setReminderEnabled(address, false).catch((error: unknown) => {
+          console.error('Failed to sync email preference to the server', error);
+        });
       }
     },
     [settings, address]
