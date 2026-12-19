@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { TESTNET_EURC_TOKEN_ID, TESTNET_USDC_TOKEN_ID, TESTNET_XLM_TOKEN_ID } from '@/constants';
+import { getConfiguredTokenCandidates } from '@/utils/tokenCandidates';
 import {
   adminApproveToken,
   adminRemoveToken,
@@ -16,6 +17,8 @@ export interface ApprovedToken extends TokenMetadata {
   isAllowed: boolean;
   unavailableReason?: string;
 }
+
+const CONFIGURED_TOKEN_IDS = getConfiguredTokenCandidates();
 
 const KNOWN_TOKENS: TokenMetadata[] = [
   {
@@ -36,7 +39,7 @@ const KNOWN_TOKENS: TokenMetadata[] = [
     symbol: 'XLM',
     decimals: 7,
   },
-];
+].filter((token) => CONFIGURED_TOKEN_IDS.includes(token.contractId));
 
 function toIconLabel(symbol: string): string {
   return (
@@ -116,10 +119,11 @@ export function useApprovedTokens() {
     [tokens]
   );
 
-  const usdcToken = tokenMap.get(TESTNET_USDC_TOKEN_ID);
-  const defaultToken = usdcToken?.isAllowed
-    ? usdcToken
-    : (tokens.find((token) => token.isAllowed) ?? usdcToken ?? null);
+  const preferredTokenId = CONFIGURED_TOKEN_IDS[0] ?? TESTNET_USDC_TOKEN_ID;
+  const preferredToken = tokenMap.get(preferredTokenId) ?? tokenMap.get(TESTNET_USDC_TOKEN_ID);
+  const defaultToken = preferredToken?.isAllowed
+    ? preferredToken
+    : (tokens.find((token) => token.isAllowed) ?? preferredToken ?? null);
 
   /** Validate a Stellar contract address (56-char G-address or C-address). */
   const validateTokenAddress = useCallback((address: string): boolean => {
