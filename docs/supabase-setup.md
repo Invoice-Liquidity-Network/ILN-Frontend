@@ -114,5 +114,56 @@ If a frontend release must be rolled back due to a critical incident (SEV-1):
 | :--- | :--- | :--- | :--- |
 | `001` | [001_init_reminders.sql](../supabase/migrations/001_init_reminders.sql) | [001_init_reminders.down.sql](../supabase/migrations/001_init_reminders.down.sql) | Initial tables for reminder preferences & sent logs |
 | `002` | [002_add_reminder_frequency_column.sql](../supabase/migrations/002_add_reminder_frequency_column.sql) | [002_add_reminder_frequency_column.down.sql](../supabase/migrations/002_add_reminder_frequency_column.down.sql) | Additive reminder frequency preference field |
+
+## Production RLS posture for reminder tables (#1395)
+
+Production must not have the allow-all policies from `001_init_reminders.sql`.
+Those policies were written for local development only. Migration
+`003_lock_down_reminder_tables.sql` removes them.
+
+| Table | Anon / authenticated | Service role (server code only) |
+| --- | --- | --- |
+| `reminder_preferences` | No privileges, no policies | Full access (bypasses RLS) |
+| `sent_reminders` | No privileges, no policies | Full access (bypasses RLS) |
+
+What this means in practice:
+
+- The public anon key in `NEXT_PUBLIC_SUPABASE_ANON_KEY` cannot list payer emails,
+  change a reminder destination, or clear send history.
+- The browser reaches reminder data only through `/api/reminders` (opt-in and
+  cron) and `/api/reminders/preference` (read a masked preference, toggle
+  `enabled`). These routes use `SUPABASE_SERVICE_ROLE_KEY`.
+- `SUPABASE_SERVICE_ROLE_KEY` must be set in production. If it is missing,
+  `getSupabaseAdmin()` falls back to the anon key, which now sees no rows, so
+  reminder routes fail closed with a 500 instead of exposing data.
+
+### Checking a deployed database
+
+Run this with the public anon key. Both requests must return `[]` or a 401/403:
+
+```bash
+curl "$NEXT_PUBLIC_SUPABASE_URL/rest/v1/reminder_preferences?select=*" \
+  -H "apikey: $NEXT_PUBLIC_SUPABASE_ANON_KEY" \
+  -H "Authorization: Bearer $NEXT_PUBLIC_SUPABASE_ANON_KEY"
+
+curl "$NEXT_PUBLIC_SUPABASE_URL/rest/v1/sent_reminders?select=*" \
+  -H "apikey: $NEXT_PUBLIC_SUPABASE_ANON_KEY" \
+  -H "Authorization: Bearer $NEXT_PUBLIC_SUPABASE_ANON_KEY"
+```
+
+### Do not reapply the local-dev policies
+
+`003_lock_down_reminder_tables.down.sql` restores the allow-all policies and
+grants. It is marked as unsafe for production. Run it only on a disposable local
+database. Never run it against a project that holds real payer data.
+
+### Known gaps (tracked separately)
+
+- The preference API is not yet tied to a proven wallet signature. Until the SEP-10
+  server-side verifier covers these routes, anyone who knows an address can read
+  its masked destination and enabled state, and can switch its reminders on or off.
+  They cannot read the full email or change the destination through the preference
+  routes. The `POST /api/reminders` opt-in route still accepts an address without
+  proof, so it can still set a destination for any address.
 | `003` | [003_sep10_auth_challenges.sql](../supabase/migrations/003_sep10_auth_challenges.sql) | [003_sep10_auth_challenges.down.sql](../supabase/migrations/003_sep10_auth_challenges.down.sql) | One-time SEP-10 challenge store |
 | `004` | [004_dispute_submissions.sql](../supabase/migrations/004_dispute_submissions.sql) | [004_dispute_submissions.down.sql](../supabase/migrations/004_dispute_submissions.down.sql) | Dispute records and private evidence bucket |
