@@ -336,11 +336,25 @@ curl "http://localhost:3000/api/leaderboard?type=lp&period=30d&limit=10"
 
 ## Rate limits and operational notes
 
-- All routes above (`reminders`, `dispute`, `feedback`, `notifications/[address]`, `leaderboard`) apply an in-memory,
+- All routes above (`indexer/[...path]`, `reminders`, `reminders/unsubscribe`, `dispute`, `feedback`, `notifications/[address]`, `leaderboard`, `status-subscriptions`, `status/webhook`) apply an in-memory,
   per-client-IP rate limit via [src/lib/rate-limit.ts](../src/lib/rate-limit.ts). This is a best-effort,
   per-instance fixed window - it does not share state across serverless instances or regions, so it should be
   treated as defense-in-depth rather than a hard guarantee. If stricter enforcement becomes necessary (e.g. under
   active abuse), replace it with a shared store such as Upstash Redis.
+- **Trusted client IP derivation (`getClientKey`):** Proxies append peer IPs to `X-Forwarded-For`, so the
+  leftmost entry is attacker-controlled and is never trusted directly. Instead, `getClientKey` derives the
+  rate-limit bucket key using a configured proxy trust model:
+  - **Vercel (default production target, `VERCEL=1` or `RATE_LIMIT_TRUST_MODEL=vercel`):** Trusts Vercel's
+    edge-managed `x-vercel-forwarded-for` header (falling back to `x-real-ip`), both of which Vercel overwrites
+    at the edge so clients cannot spoof them.
+  - **Self-hosted reverse proxy (`TRUSTED_PROXY_HOPS=<N>` or `RATE_LIMIT_TRUST_MODEL=proxy-hops`):** Selects
+    the `N`-th entry from the right of `X-Forwarded-For` (e.g. `TRUSTED_PROXY_HOPS=1` for a single Nginx/ALB
+    hop, `2` for CDN + reverse proxy). If `X-Forwarded-For` has fewer than `N` entries, or `TRUSTED_PROXY_HOPS=0`,
+    it falls back conservatively to `"unknown"`.
+  - **Cloudflare (`RATE_LIMIT_TRUST_MODEL=cloudflare`):** Trusts `cf-connecting-ip`.
+  - **Unknown deployments / local dev (`RATE_LIMIT_TRUST_MODEL=auto` without `VERCEL` or `TRUSTED_PROXY_HOPS`, or `RATE_LIMIT_TRUST_MODEL=none`):**
+    Ignores raw `X-Forwarded-For` and returns the deterministic conservative fallback key `"unknown"` so
+    misconfigured deployments cannot be bypassed by rotating spoofed `X-Forwarded-For` headers.
 - The reminders `GET` route additionally requires `CRON_SECRET`; treat it as a privileged endpoint and keep it
   behind a scheduler rather than exposing it to end users.
 - The feedback route inherits GitHub API rate limits and returns a `429` response if the upstream API refuses the request.

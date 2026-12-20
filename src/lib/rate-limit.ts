@@ -54,16 +54,137 @@ export function checkRateLimit(key: string, limit: number, windowMs: number): Ra
   return { allowed: true, retryAfterSeconds: 0 };
 }
 
+export type RateLimitTrustModel = 'auto' | 'vercel' | 'cloudflare' | 'proxy-hops' | 'none';
+
+export interface ClientKeyOptions {
+  /**
+   * Override the trust model instead of reading `RATE_LIMIT_TRUST_MODEL` / `VERCEL`.
+   */
+  trustModel?: RateLimitTrustModel;
+  /**
+   * Override the number of trusted reverse-proxy hops from the right of
+   * `X-Forwarded-For` instead of reading `TRUSTED_PROXY_HOPS`.
+   */
+  trustedProxyHops?: number;
+  /**
+   * Override Vercel runtime detection instead of reading `process.env.VERCEL`.
+   */
+  isVercel?: boolean;
+}
+
+const VALID_TRUST_MODELS = new Set<RateLimitTrustModel>([
+  'auto',
+  'vercel',
+  'cloudflare',
+  'proxy-hops',
+  'none',
+]);
+
+/** Deterministic fallback bucket key when no trusted client IP header is available. */
+export const UNKNOWN_CLIENT_KEY = 'unknown';
+
+function parseHeaderIpList(headerValue: string | null): string[] {
+  if (!headerValue) return [];
+  return headerValue
+    .split(',')
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+}
+
+function parseTrustedProxyHops(raw: string | undefined): number | undefined {
+  if (raw === undefined || raw.trim() === '') return undefined;
+  if (!/^\d+$/.test(raw.trim())) return undefined;
+  const parsed = Number.parseInt(raw.trim(), 10);
+  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : undefined;
+}
+
+function resolveTrustModel(raw: string | undefined): RateLimitTrustModel {
+  if (!raw) return 'auto';
+  const normalized = raw.trim().toLowerCase() as RateLimitTrustModel;
+  return VALID_TRUST_MODELS.has(normalized) ? normalized : 'auto';
+}
+
+function getRightmostTrustedHop(headerValue: string | null, hops: number): string {
+  if (hops <= 0) return UNKNOWN_CLIENT_KEY;
+  const entries = parseHeaderIpList(headerValue);
+  if (entries.length < hops) return UNKNOWN_CLIENT_KEY;
+  return entries[entries.length - hops]!;
+}
+
+function getVercelClientIp(req: Request): string {
+  // Vercel overwrites `x-vercel-forwarded-for` and `x-real-ip` at the edge;
+  // clients cannot spoof them when running on Vercel.
+  const vercelForwarded = parseHeaderIpList(req.headers.get('x-vercel-forwarded-for'));
+  if (vercelForwarded.length > 0) {
+    return vercelForwarded[vercelForwarded.length - 1]!;
+  }
+
+  const realIp = req.headers.get('x-real-ip')?.trim();
+  if (realIp) return realIp;
+
+  return UNKNOWN_CLIENT_KEY;
+}
+
 /**
- * Best-effort client identifier for rate limiting. Falls back to a constant
- * bucket key when no forwarding headers are present (e.g. local dev).
+ * Derive a client identifier for rate limiting using a configured proxy trust
+ * model rather than the spoofable leftmost `X-Forwarded-For` entry.
+ *
+ * Resolution order (when `RATE_LIMIT_TRUST_MODEL` is unset or `auto`):
+ * 1. If `TRUSTED_PROXY_HOPS` is configured (`>= 1`), select the N-th entry from
+ *    the right of `X-Forwarded-For` (where proxies append peer IPs). Setting
+ *    `TRUSTED_PROXY_HOPS=0` disables forwarding-header trust.
+ * 2. If running on Vercel (`VERCEL=1` / `VERCEL=true`), use platform-managed
+ *    `x-vercel-forwarded-for`, falling back to `x-real-ip`.
+ * 3. Otherwise (unknown deployment / local dev), fall back conservatively to
+ *    `UNKNOWN_CLIENT_KEY` (`"unknown"`) so spoofed `X-Forwarded-For` headers
+ *    cannot bypass rate limits.
+ *
+ * Explicit `RATE_LIMIT_TRUST_MODEL` values:
+ * - `vercel`: trust `x-vercel-forwarded-for` then `x-real-ip`.
+ * - `cloudflare`: trust `cf-connecting-ip`.
+ * - `proxy-hops`: select the `TRUSTED_PROXY_HOPS`-th entry from the right of
+ *   `X-Forwarded-For`.
+ * - `none`: ignore all forwarding headers and return `"unknown"`.
  */
-export function getClientKey(req: Request): string {
-  const forwardedFor = req.headers.get('x-forwarded-for');
-  if (forwardedFor) return forwardedFor.split(',')[0]!.trim();
+export function getClientKey(req: Request, options?: ClientKeyOptions): string {
+  const trustModel = options?.trustModel ?? resolveTrustModel(process.env.RATE_LIMIT_TRUST_MODEL);
+  const configuredHops =
+    options?.trustedProxyHops !== undefined
+      ? options.trustedProxyHops
+      : parseTrustedProxyHops(process.env.TRUSTED_PROXY_HOPS);
+  const isVercel =
+    options?.isVercel !== undefined
+      ? options.isVercel
+      : process.env.VERCEL === '1' || process.env.VERCEL === 'true';
 
-  const realIp = req.headers.get('x-real-ip');
-  if (realIp) return realIp.trim();
+  switch (trustModel) {
+    case 'none':
+      return UNKNOWN_CLIENT_KEY;
 
-  return 'unknown';
+    case 'vercel':
+      return getVercelClientIp(req);
+
+    case 'cloudflare': {
+      const cfIp = req.headers.get('cf-connecting-ip')?.trim();
+      return cfIp || UNKNOWN_CLIENT_KEY;
+    }
+
+    case 'proxy-hops': {
+      if (configuredHops === undefined || configuredHops <= 0) {
+        return UNKNOWN_CLIENT_KEY;
+      }
+      return getRightmostTrustedHop(req.headers.get('x-forwarded-for'), configuredHops);
+    }
+
+    case 'auto':
+    default: {
+      if (configuredHops !== undefined) {
+        return getRightmostTrustedHop(req.headers.get('x-forwarded-for'), configuredHops);
+      }
+      if (isVercel) {
+        return getVercelClientIp(req);
+      }
+      return UNKNOWN_CLIENT_KEY;
+    }
+  }
 }

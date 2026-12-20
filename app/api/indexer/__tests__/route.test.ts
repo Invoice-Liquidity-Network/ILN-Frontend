@@ -85,6 +85,7 @@ describe('GET /api/indexer/[...path]', () => {
   });
 
   it('rate limits per client with a typed envelope and Retry-After', async () => {
+    vi.stubEnv('TRUSTED_PROXY_HOPS', '1');
     global.fetch = vi
       .fn()
       .mockImplementation(
