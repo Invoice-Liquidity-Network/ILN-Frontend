@@ -148,16 +148,8 @@ const EXPECTED_TRANSACTION_SHAPES: Record<ExpectedTransactionAction, Transaction
   },
   fund_invoice: {
     functionName: 'fund_invoice',
-    argumentTypeVariants: [
-      ['address', 'u64', 'i128'],
-      ['address', 'u64', 'i128', 'bool'],
-    ],
+    argumentTypeVariants: [['address', 'u64', 'i128', 'bool']],
     argumentSchemas: [
-      [
-        { name: 'Funder', kind: 'account' },
-        { name: 'Invoice ID', kind: 'invoiceId' },
-        { name: 'Amount', kind: 'tokenAmount', invoiceToken: true },
-      ],
       [
         { name: 'Funder', kind: 'account' },
         { name: 'Invoice ID', kind: 'invoiceId' },
@@ -178,27 +170,8 @@ const EXPECTED_TRANSACTION_SHAPES: Record<ExpectedTransactionAction, Transaction
   },
   submit_invoice: {
     functionName: 'submit_invoice',
-    argumentTypeVariants: [
-      ['address', 'address', 'i128', 'u64', 'u32'],
-      ['address', 'address', 'i128', 'u64', 'u32', 'address'],
-      ['address', 'address', 'i128', 'u64', 'u32', 'address', 'vec'],
-    ],
+    argumentTypeVariants: [['address', 'address', 'i128', 'u64', 'u32', 'address', 'vec']],
     argumentSchemas: [
-      [
-        { name: 'Freelancer', kind: 'account' },
-        { name: 'Payer', kind: 'account' },
-        { name: 'Amount', kind: 'tokenAmount', tokenArgIndex: 5 },
-        { name: 'Due date', kind: 'timestamp' },
-        { name: 'Discount rate', kind: 'bps' },
-      ],
-      [
-        { name: 'Freelancer', kind: 'account' },
-        { name: 'Payer', kind: 'account' },
-        { name: 'Amount', kind: 'tokenAmount', tokenArgIndex: 5 },
-        { name: 'Due date', kind: 'timestamp' },
-        { name: 'Discount rate', kind: 'bps' },
-        { name: 'Token', kind: 'account' },
-      ],
       [
         { name: 'Freelancer', kind: 'account' },
         { name: 'Payer', kind: 'account' },

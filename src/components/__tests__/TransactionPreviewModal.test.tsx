@@ -1,7 +1,16 @@
+import {
+  Account,
+  Address,
+  nativeToScVal,
+  Operation,
+  TransactionBuilder,
+  xdr,
+} from '@stellar/stellar-sdk';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { CONTRACT_ID, NETWORK_PASSPHRASE } from '@/constants';
+import { decodeTransactionXdr, type DecodedTransaction } from '@/utils/decodeTransaction';
 import TransactionPreviewModal from '../TransactionPreviewModal';
-import type { DecodedTransaction } from '@/utils/decodeTransaction';
 
 const mockDecoded: DecodedTransaction = {
   sourceAccount: 'GDJ4GRVMN5OS6LOT57YCT6LX532KIOVF6HRHX44WFNCD2K6JCMJPLORR',
@@ -203,6 +212,7 @@ describe('TransactionPreviewModal', () => {
         { name: 'arg0', value: 'GABC...', type: 'address' },
         { name: 'arg1', value: '42', type: 'u64' },
         { name: 'arg2', value: '10000000', type: 'i128' },
+        { name: 'arg3', value: 'false', type: 'bool' },
       ],
       expected: ['Funder:', 'you (GABC...)', 'Invoice ID:', '#42', 'Amount:', '10 USDC'],
     },
@@ -223,7 +233,7 @@ describe('TransactionPreviewModal', () => {
         { name: 'arg3', value: '1799808000', type: 'u64' },
         { name: 'arg4', value: '500', type: 'u32' },
         { name: 'arg5', value: 'CUSDC...', type: 'address' },
-        { name: 'arg6', value: 'REF42', type: 'string' },
+        { name: 'arg6', value: 'REF42', type: 'vec' },
       ],
       expected: [
         'Amount:',
@@ -271,5 +281,55 @@ describe('TransactionPreviewModal', () => {
     expected.forEach((text) => {
       expect(screen.getByText(text)).toBeInTheDocument();
     });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('renders a decoded 4-argument fund_invoice XDR payload without the mismatch banner', () => {
+    const funder = 'GDJ4GRVMN5OS6LOT57YCT6LX532KIOVF6HRHX44WFNCD2K6JCMJPLORR';
+    const tx = new TransactionBuilder(new Account(funder, '100'), {
+      fee: '100',
+      networkPassphrase: NETWORK_PASSPHRASE,
+    })
+      .addOperation(
+        Operation.invokeHostFunction({
+          func: xdr.HostFunction.hostFunctionTypeInvokeContract(
+            new xdr.InvokeContractArgs({
+              contractAddress: Address.fromString(CONTRACT_ID).toScAddress(),
+              functionName: 'fund_invoice',
+              args: [
+                Address.fromString(funder).toScVal(),
+                nativeToScVal(42n, { type: 'u64' }),
+                nativeToScVal(10_000_000n, { type: 'i128' }),
+                xdr.ScVal.scvBool(false),
+              ],
+            })
+          ),
+          auth: [],
+        })
+      )
+      .setTimeout(300)
+      .build();
+
+    const rawXdr = tx.toXDR();
+    const decoded = decodeTransactionXdr(rawXdr);
+    expect(decoded).not.toBeNull();
+
+    render(
+      <TransactionPreviewModal
+        decoded={decoded}
+        expectedAction="fund_invoice"
+        previewContext={{
+          walletAddress: funder,
+          invoiceToken: { symbol: 'USDC', decimals: 6 },
+        }}
+        rawXdr={rawXdr}
+        onConfirm={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText('fund_invoice')).toBeInTheDocument();
+    expect(screen.getByText('Oracle verification:')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
