@@ -5,6 +5,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import TokenSelector, { TokenAmount } from './TokenSelector';
 import { useApprovedTokens } from '@/hooks/useApprovedTokens';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
+import { useProtocolStatus } from '@/hooks/useProtocolStatus';
 import {
   buildApproveTokenTransaction,
   fundInvoice,
@@ -40,6 +41,11 @@ export default function FundConfirmModal({
   const locale = i18n.resolvedLanguage;
   const { address } = useWallet();
   const { execute, loading: txLoading, signingModal } = useTransaction();
+  const { actionsDisabled: isProtocolBlocked, isUnknown: isProtocolStatusUnknown } =
+    useProtocolStatus();
+  const protocolBlockMessage = isProtocolStatusUnknown
+    ? "Can't confirm protocol status — actions temporarily disabled."
+    : 'Protocol is paused — funding actions are temporarily disabled.';
   const isApproving = txLoading; // or more specific state if needed
   const isFunding = txLoading;
   const { tokens, tokenMap, defaultToken } = useApprovedTokens();
@@ -129,7 +135,7 @@ export default function FundConfirmModal({
     allowance !== null && allowance >= requiredAmount ? 'fund' : 'approve';
 
   const approveToken = async () => {
-    if (!address || !selectedInvoiceToken) return;
+    if (!address || !selectedInvoiceToken || isProtocolBlocked) return;
     setFundingError(null);
     trackFunnelStep('lp_funding', 'allowance_requested', {
       token: selectedToken?.symbol || 'token',
@@ -178,7 +184,7 @@ export default function FundConfirmModal({
   };
 
   const confirmFunding = async () => {
-    if (!address) return;
+    if (!address || isProtocolBlocked) return;
     setFundingError(null);
     trackFunnelStep('lp_funding', 'deposit_sign_requested', {
       token: selectedToken?.symbol || 'token',
@@ -381,9 +387,18 @@ export default function FundConfirmModal({
                 )}
               </div>
 
+              {isProtocolBlocked && (
+                <div
+                  role="status"
+                  className="mb-4 rounded-xl border border-slate-400/40 bg-slate-100 px-4 py-3 text-sm font-medium text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                >
+                  {protocolBlockMessage}
+                </div>
+              )}
+
               <div className="flex items-center gap-4">
                 <button
-                  disabled={isApproving || isCheckingAllowance}
+                  disabled={isApproving || isCheckingAllowance || isProtocolBlocked}
                   onClick={approveToken}
                   className="px-8 py-4 rounded-xl font-bold text-lg bg-primary text-surface-container-lowest hover:bg-primary/90 transition-all active:scale-95 disabled:opacity-50 flex items-center justify-center gap-3 w-full"
                 >
@@ -549,9 +564,18 @@ export default function FundConfirmModal({
                 )}
               </div>
 
+              {isProtocolBlocked && (
+                <div
+                  role="status"
+                  className="mb-4 rounded-xl border border-slate-400/40 bg-slate-100 px-4 py-3 text-sm font-medium text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                >
+                  {protocolBlockMessage}
+                </div>
+              )}
+
               <div className="flex items-center gap-4">
                 <button
-                  disabled={isFunding || isTokenMismatch}
+                  disabled={isFunding || isTokenMismatch || isProtocolBlocked}
                   onClick={confirmFunding}
                   className="px-8 py-4 rounded-xl font-bold text-lg bg-primary text-surface-container-lowest hover:bg-primary/90 transition-all active:scale-95 disabled:opacity-50 flex items-center justify-center gap-3 w-full"
                 >

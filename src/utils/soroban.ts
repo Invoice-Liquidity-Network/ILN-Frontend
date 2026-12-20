@@ -837,11 +837,15 @@ export async function getTopLPs(limit = 50): Promise<TopLP[]> {
 
 // ─── Read: protocol status ───────────────────────────────────────────────────
 
+export type ProtocolStatusState = 'active' | 'paused' | 'unknown';
+
 export interface ProtocolStatus {
+  state: ProtocolStatusState;
   paused: boolean;
   paused_at?: number;
   paused_by?: string;
   reason?: string;
+  error?: string;
 }
 
 export async function getProtocolStatus(): Promise<ProtocolStatus> {
@@ -851,17 +855,27 @@ export async function getProtocolStatus(): Promise<ProtocolStatus> {
     );
     if (rpc.Api.isSimulationSuccess(callResult) && callResult.result?.retval) {
       const native = scValToNative(callResult.result.retval);
+      const isPaused = Boolean(native?.paused ?? native?.is_paused ?? false);
       return {
-        paused: Boolean(native?.paused ?? native?.is_paused ?? false),
+        state: isPaused ? 'paused' : 'active',
+        paused: isPaused,
         paused_at: native?.paused_at ? Number(native.paused_at) : undefined,
         paused_by: native?.paused_by ? String(native.paused_by) : undefined,
         reason: native?.reason ? String(native.reason) : undefined,
       };
     }
-  } catch {
-    // Contract may not have get_protocol_status yet — fall back to unpaused.
+    return {
+      state: 'unknown',
+      paused: false,
+      error: 'Unable to confirm protocol status from contract simulation.',
+    };
+  } catch (error) {
+    return {
+      state: 'unknown',
+      paused: false,
+      error: error instanceof Error ? error.message : 'Unable to read protocol status.',
+    };
   }
-  return { paused: false };
 }
 
 // ─── Read: admin action history ──────────────────────────────────────────────

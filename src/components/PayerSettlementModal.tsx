@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
+import { useProtocolStatus } from '@/hooks/useProtocolStatus';
 import { fetchProtocolParameters } from '@/utils/governance';
 import { Invoice, TokenMetadata, getTokenAllowance } from '@/utils/soroban';
 import { formatTokenAmount, formatAddress } from '@/utils/format';
@@ -38,6 +39,11 @@ export default function PayerSettlementModal({
   const [partialAmount, setPartialAmount] = useState('');
   const [allowance, setAllowance] = useState<bigint>(0n);
   const [loadingAllowance, setLoadingAllowance] = useState(false);
+  const { actionsDisabled: isProtocolBlocked, isUnknown: isProtocolStatusUnknown } =
+    useProtocolStatus();
+  const protocolBlockMessage = isProtocolStatusUnknown
+    ? "Can't confirm protocol status — actions temporarily disabled."
+    : 'Protocol is paused — settlement actions are temporarily disabled.';
   const handleEscape = useCallback(() => {
     if (!submitting) onClose();
   }, [onClose, submitting]);
@@ -271,6 +277,14 @@ export default function PayerSettlementModal({
               </div>
             </div>
           )}
+          {isProtocolBlocked && (
+            <div
+              role="status"
+              className="rounded-xl border border-slate-400/40 bg-slate-100 px-4 py-3 text-sm font-medium text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+            >
+              {protocolBlockMessage}
+            </div>
+          )}
         </div>
 
         <div className="p-6 bg-surface-container-low border-t border-outline-variant/10 flex gap-4">
@@ -284,8 +298,10 @@ export default function PayerSettlementModal({
           </button>
           <button
             type="button"
-            onClick={() => onConfirm(amountToPay)}
-            disabled={submitting || amountToPay <= 0n || loadingAllowance}
+            onClick={() => {
+              if (!isProtocolBlocked) void onConfirm(amountToPay);
+            }}
+            disabled={submitting || amountToPay <= 0n || loadingAllowance || isProtocolBlocked}
             className="flex-[2] rounded-xl bg-primary px-4 py-3 text-sm font-bold text-white transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 disabled:hover:scale-100 flex items-center justify-center gap-2"
           >
             {submitting ? (

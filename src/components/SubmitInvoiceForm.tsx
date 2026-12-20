@@ -20,6 +20,7 @@ import { useWallet } from '@/context/WalletContext';
 import { useTransaction } from '@/hooks/useTransaction';
 import { useApprovedTokens } from '@/hooks/useApprovedTokens';
 import { useProtocolCaps } from '@/hooks/useProtocolCaps';
+import { useProtocolStatus } from '@/hooks/useProtocolStatus';
 import useAddressBook from '@/hooks/useAddressBook';
 import {
   getMinimumDueDate,
@@ -109,6 +110,11 @@ export default function SubmitInvoiceForm({ initialValues, prefillId }: SubmitIn
   const searchParams = useSearchParams();
   const { addToast } = useToast();
   const { execute, loading: txLoading, signingModal } = useTransaction();
+  const { actionsDisabled: isProtocolBlocked, isUnknown: isProtocolStatusUnknown } =
+    useProtocolStatus();
+  const protocolBlockMessage = isProtocolStatusUnknown
+    ? "Can't confirm protocol status — actions temporarily disabled."
+    : 'Protocol is paused — invoice submission is temporarily disabled.';
   const {
     address,
     isConnected,
@@ -338,6 +344,11 @@ export default function SubmitInvoiceForm({ initialValues, prefillId }: SubmitIn
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+
+    if (isProtocolBlocked) {
+      setErrors((prev) => ({ ...prev, submit: protocolBlockMessage }));
+      return;
+    }
 
     if (!isFormValid) {
       setTouched({
@@ -897,13 +908,21 @@ export default function SubmitInvoiceForm({ initialValues, prefillId }: SubmitIn
               ) : (
                 <button
                   type="submit"
-                  disabled={txLoading || !isFormValid}
+                  disabled={txLoading || !isFormValid || isProtocolBlocked}
                   className="flex-1 rounded-2xl bg-primary px-5 py-4 text-sm font-bold text-surface-container-lowest shadow-lg hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50 transition-colors"
                 >
                   {txLoading ? t('submitForm.submitting') : t('submitForm.submitInvoice')}
                 </button>
               )}
             </div>
+            {isProtocolBlocked && (
+              <div
+                role="status"
+                className="mt-4 rounded-xl border border-slate-400/40 bg-slate-100 px-4 py-3 text-sm font-medium text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+              >
+                {protocolBlockMessage}
+              </div>
+            )}
           </div>
 
           <aside className="rounded-[24px] bg-surface-container-low p-5 border border-outline-variant/15 h-fit">
