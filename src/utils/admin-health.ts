@@ -27,9 +27,9 @@ export interface ProtocolHealth {
   disputedInvoices: Invoice[];
   pendingProposals: Proposal[];
   readyProposals: Proposal[];
-  oracleLastUpdatedAt: number;
+  oracleLastUpdatedAt: number | null;
   contractVersion: string;
-  upgradeWindowStartsAt: number;
+  upgradeWindowStartsAt: number | null;
   treasuryBalanceStroops: bigint;
 }
 
@@ -60,7 +60,7 @@ export interface AdminActionItem {
   };
 }
 
-export async function readProtocolPaused(): Promise<boolean> {
+async function simulateReadMethod(fnName: string): Promise<unknown> {
   try {
     const server = new rpc.Server(RPC_URL);
     const tx = new TransactionBuilder(new Account(GOVERNANCE_ADMIN_ADDRESS, '0'), {
@@ -70,7 +70,7 @@ export async function readProtocolPaused(): Promise<boolean> {
       .addOperation(
         Operation.invokeContractFunction({
           contract: CONTRACT_ID,
-          function: 'is_paused',
+          function: fnName,
           args: [],
         })
       )
@@ -78,12 +78,17 @@ export async function readProtocolPaused(): Promise<boolean> {
       .build();
     const sim = await server.simulateTransaction(tx);
     if (rpc.Api.isSimulationSuccess(sim) && sim.result) {
-      return Boolean(scValToNative(sim.result.retval));
+      return scValToNative(sim.result.retval);
     }
-    return false;
+    return null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+export async function readProtocolPaused(): Promise<boolean> {
+  const val = await simulateReadMethod('is_paused');
+  return Boolean(val);
 }
 
 export function isAdminAddress(address: string | null | undefined) {
@@ -91,12 +96,16 @@ export function isAdminAddress(address: string | null | undefined) {
 }
 
 export async function fetchProtocolHealth(): Promise<ProtocolHealth> {
-  const [invoices, proposals, treasuryBalanceStroops, paused] = await Promise.all([
-    getAllInvoices(),
-    fetchProposals(),
-    getNativeXlmBalance(GOVERNANCE_ADMIN_ADDRESS).catch(() => 0n),
-    readProtocolPaused(),
-  ]);
+  const [invoices, proposals, treasuryBalanceStroops, paused, rawVersion, rawOracle, rawMigration] =
+    await Promise.all([
+      getAllInvoices(),
+      fetchProposals(),
+      getNativeXlmBalance(GOVERNANCE_ADMIN_ADDRESS).catch(() => 0n),
+      readProtocolPaused(),
+      simulateReadMethod('get_version'),
+      simulateReadMethod('get_oracle_status'),
+      simulateReadMethod('get_migration_status'),
+    ]);
   const now = Math.floor(Date.now() / 1000);
   const disputedInvoices = invoices.filter((invoice) => invoice.status === 'Disputed');
   const pendingProposals = proposals.filter((proposal) => proposal.status === 'Active');
@@ -106,15 +115,31 @@ export async function fetchProtocolHealth(): Promise<ProtocolHealth> {
       (proposal.executableAfter === undefined || proposal.executableAfter <= now)
   );
 
+  const oracleLastUpdatedAt =
+    rawOracle && typeof rawOracle === 'object' && 'last_updated_at' in rawOracle
+      ? Number((rawOracle as { last_updated_at: number | bigint }).last_updated_at)
+      : null;
+
+  const upgradeWindowStartsAt =
+    rawMigration && typeof rawMigration === 'object' && 'window_starts_at' in rawMigration
+      ? Number((rawMigration as { window_starts_at: number | bigint }).window_starts_at)
+      : null;
+
+  const contractVersion =
+    typeof rawVersion === 'string' && rawVersion.length > 0
+      ? rawVersion
+      : typeof rawVersion === 'number' || typeof rawVersion === 'bigint'
+        ? String(rawVersion)
+        : 'unavailable';
+
   return {
     paused,
     disputedInvoices,
     pendingProposals,
     readyProposals,
-    oracleLastUpdatedAt: now - 11 * 60,
-    contractVersion:
-      process.env.NEXT_PUBLIC_CONTRACT_VERSION ?? `testnet:${CONTRACT_ID.slice(0, 8)}`,
-    upgradeWindowStartsAt: now + 5 * 24 * 60 * 60,
+    oracleLastUpdatedAt,
+    contractVersion,
+    upgradeWindowStartsAt,
     treasuryBalanceStroops,
   };
 }
