@@ -8,7 +8,7 @@ import {
   delegateVotingPower,
   DELEGATE_VOTING_POWER_SUPPORTED,
 } from '@/utils/governance';
-import { resolveFederatedAddress } from '@/utils/federation';
+import { resolveStellarAddressFromName } from '@/utils/federation';
 import { useWallet } from '@/context/WalletContext';
 import { useTransaction } from '@/hooks/useTransaction';
 import { governanceMocksAllowed } from '@/lib/governance/mock-guard';
@@ -24,11 +24,13 @@ import {
 
 export const DelegationPanel: React.FC = () => {
   const { address, isConnected, signTx } = useWallet();
-  const { execute, loading: txLoading, error: txError, signingModal } = useTransaction();
+  const { execute, loading: txLoading, signingModal } = useTransaction();
 
   const [delegateAddress, setDelegateAddress] = useState('');
   const [resolvedDelegate, setResolvedDelegate] = useState('');
+  const [resolveError, setResolveError] = useState<string | null>(null);
   const [resolving, setResolving] = useState(false);
+  const resolveRequestRef = useRef(0);
 
   // Delegation state from contract authority (no mock seed values)
   const [currentDelegation, setCurrentDelegation] = useState<string | null>(null);
@@ -123,19 +125,29 @@ export const DelegationPanel: React.FC = () => {
   const handleAddressChange = async (val: string) => {
     setDelegateAddress(val);
     setResolvedDelegate('');
+    setResolveError(null);
+    const requestId = ++resolveRequestRef.current;
 
     if (val.includes('*')) {
       setResolving(true);
       try {
-        const resolved = await resolveFederatedAddress(val);
+        const resolved = await resolveStellarAddressFromName(val.trim());
+        if (requestId !== resolveRequestRef.current) return;
+        if (!isValidStellarAddress(resolved)) {
+          setResolveError('Federation name did not resolve to a valid Stellar address.');
+          return;
+        }
         setResolvedDelegate(resolved);
       } catch (e) {
-        console.error('Federation resolution failed', e);
+        if (requestId !== resolveRequestRef.current) return;
+        setResolveError(e instanceof Error ? e.message : 'Unable to resolve federation name.');
       } finally {
-        setResolving(false);
+        if (requestId === resolveRequestRef.current) setResolving(false);
       }
     } else if (isValidStellarAddress(val)) {
       setResolvedDelegate(val);
+    } else if (val.trim().length > 0) {
+      setResolveError('Enter a valid Stellar address (G...) or federation name (user*domain.org).');
     }
   };
 
@@ -173,11 +185,11 @@ export const DelegationPanel: React.FC = () => {
     if (!delegationWritable || !resolvedDelegate || isCycleDetected || !address) return;
 
     delegatingRef.current = true;
-    const success = await execute(
+    const result = await execute(
       async () => delegateVotingPower(resolvedDelegate, address, signTx),
       `Delegating votes to ${resolvedDelegate}`
     );
-    if (success) {
+    if (result.ok) {
       setCurrentDelegation(resolvedDelegate);
       setDelegateAddress('');
       setResolvedDelegate('');
@@ -189,11 +201,11 @@ export const DelegationPanel: React.FC = () => {
   const handleUndelegate = async () => {
     if (!delegationWritable || !address) return;
     delegatingRef.current = true;
-    const success = await execute(
+    const result = await execute(
       async () => delegateVotingPower(null, address, signTx),
       'Removing vote delegation'
     );
-    if (success) {
+    if (result.ok) {
       setCurrentDelegation(null);
     } else {
       delegatingRef.current = false;
@@ -363,10 +375,18 @@ export const DelegationPanel: React.FC = () => {
 
           <div aria-live="polite">
             {resolvedDelegate && !isCycleDetected && (
-              <p className="mt-2 text-xs text-green-600 flex items-center">
-                <CheckCircle2 className="w-3.5 h-3.5 mr-1" />
-                Ready to delegate to {resolvedDelegate.slice(0, 12)}...
-                {resolvedDelegate.slice(-8)}
+              <p className="mt-2 text-xs text-green-600 flex items-center break-all">
+                <CheckCircle2 className="w-3.5 h-3.5 mr-1 flex-shrink-0" />
+                <span>
+                  Ready to delegate to <span className="font-mono">{resolvedDelegate}</span>
+                </span>
+              </p>
+            )}
+
+            {resolveError && !resolvedDelegate && (
+              <p role="alert" className="mt-2 text-xs text-red-600 flex items-center">
+                <AlertCircle className="w-3.5 h-3.5 mr-1 flex-shrink-0" />
+                {resolveError}
               </p>
             )}
 
@@ -408,15 +428,6 @@ export const DelegationPanel: React.FC = () => {
         )}
       </div>
 
-      {txError && (
-        <div
-          role="alert"
-          className="mt-4 p-3 bg-red-50 border border-red-100 rounded-xl text-red-700 text-xs flex items-center"
-        >
-          <AlertCircle className="w-4 h-4 mr-2" />
-          {txError}
-        </div>
-      )}
       {signingModal}
     </div>
   );

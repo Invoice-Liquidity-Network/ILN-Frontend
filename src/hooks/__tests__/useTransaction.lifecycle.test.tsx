@@ -11,6 +11,7 @@
 import { renderHook, act } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useTransaction } from '../useTransaction';
+import { invoiceKeys, walletKeys } from '../queries/keys';
 import { GovernanceTxError } from '@/lib/governance-tx';
 import {
   canRetryLifecycleStatus,
@@ -71,12 +72,13 @@ describe('useTransaction lifecycle', () => {
     );
     const { result } = renderHook(() => useTransaction());
 
-    let outcome: unknown = 'pending';
+    let outcome: any;
     await act(async () => {
       outcome = await result.current.execute(mockTx);
     });
 
-    expect(outcome).toBeNull();
+    expect(outcome.ok).toBe(false);
+    expect(outcome.kind).toBe('cancelled');
     expect(result.current.lifecycleStatus).toBe('cancelled');
     expect(result.current.error).toBeNull();
     expect(result.current.success).toBe(false);
@@ -138,12 +140,12 @@ describe('useTransaction lifecycle', () => {
     act(() => {
       first = result.current.execute(mockTx);
     });
-    let secondOutcome: unknown = 'pending';
+    let secondOutcome: any;
     await act(async () => {
       secondOutcome = await result.current.execute(mockTx);
     });
 
-    expect(secondOutcome).toBeNull();
+    expect(secondOutcome.ok).toBe(false);
     expect(vi.mocked(submitSignedTransaction)).toHaveBeenCalledTimes(1);
 
     await act(async () => {
@@ -152,7 +154,10 @@ describe('useTransaction lifecycle', () => {
     });
     expect(result.current.lifecycleStatus).toBe('confirmed');
     expect(result.current.txHash).toBe('settle-hash');
-    expect(invalidateQueriesMock).toHaveBeenCalledTimes(1);
+    expect(invalidateQueriesMock.mock.calls.map(([filters]) => filters)).toEqual([
+      { queryKey: invoiceKeys.all },
+      { queryKey: walletKeys.all },
+    ]);
   });
 
   describe('terminal state audit (#1288)', () => {
@@ -313,11 +318,11 @@ describe('useTransaction lifecycle', () => {
 
       // Subsequent execute while outcome is unknown (confirming) is blocked to prevent duplicate submission.
       const followUpOp = vi.fn();
-      let followUpResult: unknown = 'not-null';
+      let followUpResult: any;
       await act(async () => {
         followUpResult = await result.current.execute(followUpOp);
       });
-      expect(followUpResult).toBeNull();
+      expect(followUpResult.ok).toBe(false);
       expect(followUpOp).not.toHaveBeenCalled();
     });
   });
@@ -332,12 +337,13 @@ describe('useTransaction lifecycle', () => {
       );
 
       const { result } = renderHook(() => useTransaction());
-      let outcome: unknown = 'pending';
+      let outcome: any;
       await act(async () => {
         outcome = await result.current.execute(mockTx, { expectedAction: 'fund_invoice' });
       });
 
-      expect(outcome).toBeNull();
+      expect(outcome.ok).toBe(false);
+      expect(outcome.kind).toBe('contract');
       expect(result.current.lifecycleStatus).toBe('failed');
       expect(result.current.success).toBe(false);
       expect(result.current.txHash).toBeNull();
@@ -360,12 +366,12 @@ describe('useTransaction lifecycle', () => {
       );
 
       const { result } = renderHook(() => useTransaction());
-      let outcome: unknown = 'pending';
+      let outcome: any;
       await act(async () => {
         outcome = await result.current.execute(mockTx, { expectedAction: 'mark_paid' });
       });
 
-      expect(outcome).toBeNull();
+      expect(outcome.ok).toBe(false);
       expect(result.current.lifecycleStatus).toBe('failed');
       expect(result.current.success).toBe(false);
       expect(result.current.error).toMatch(/timed out/i);
@@ -388,18 +394,22 @@ describe('useTransaction lifecycle', () => {
       );
 
       const { result } = renderHook(() => useTransaction());
-      let outcome: unknown = null;
+      let outcome: any = null;
       await act(async () => {
         outcome = await result.current.execute(mockTx, { expectedAction: 'fund_invoice' });
       });
 
       expect(stages).toEqual(['signed', 'submitted', 'confirming']);
-      expect(outcome).toBe('rpc-confirmed-hash');
+      expect(outcome.ok).toBe(true);
+      expect(outcome.result).toBe('rpc-confirmed-hash');
       expect(result.current.lifecycleStatus).toBe('confirmed');
       expect(result.current.success).toBe(true);
       expect(result.current.error).toBeNull();
       expect(result.current.txHash).toBe('rpc-confirmed-hash');
-      expect(invalidateQueriesMock).toHaveBeenCalledTimes(1);
+      expect(invalidateQueriesMock.mock.calls.map(([filters]) => filters)).toEqual([
+        { queryKey: invoiceKeys.all },
+        { queryKey: walletKeys.all },
+      ]);
       expect(notifyTxSuccessMock).toHaveBeenCalledTimes(1);
       expect(recordSigningAttemptMock).toHaveBeenCalledWith({
         flow: 'fund_invoice',

@@ -14,18 +14,22 @@ import {
 import {
   CONTRACT_ID,
   NETWORK_PASSPHRASE,
-  RPC_URL,
   TESTNET_EURC_TOKEN_ID,
   TESTNET_USDC_TOKEN_ID,
   TESTNET_XLM_TOKEN_ID,
 } from '@/constants';
 import { parseAmountToUnits, parseDiscountRateToBps, toUnixTimestamp } from './invoiceSubmission';
+import { parseFundingAllocation, type FundingAllocation } from './funding-allocation';
 import { fetchNativeXlmBalance } from '@/lib/horizonClient';
+import { normalizeReferralCode } from './referrals';
 import { recordPendingTransaction, removePendingTransaction } from '@/lib/pending-transactions';
+import { getRpcClient, RpcTimeoutError } from './rpc-client';
+import { formatContractError } from './contractErrorFormatter';
+import { getInclusionFee } from './fees';
 
 // ─── RPC & constants ──────────────────────────────────────────────────────────
 
-const server = new rpc.Server(RPC_URL);
+const server = getRpcClient();
 const READ_ACCOUNT = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
 const POLL_ATTEMPTS = 20;
 const ACCEPTED_SEND_STATUSES = new Set(['PENDING', 'DUPLICATE']);
@@ -35,6 +39,8 @@ const DEFAULT_TOKEN_ALLOWANCE_LEDGER_BUFFER = 20_000;
 
 export interface Invoice {
   id: bigint;
+  /** Latest ledger reported by the Soroban simulation used to read this invoice. */
+  asOfLedger?: number;
   status: string;
   freelancer: string;
   payer: string;
@@ -123,6 +129,8 @@ function buildReadTransaction(contractId: string, method: string, params: xdr.Sc
 }
 
 function parseStatus(status: unknown): string {
+  // A `#[contracttype]` unit enum decodes to `['Pending']`.
+  if (Array.isArray(status)) return String(status[0]);
   if (status && typeof status === 'object') {
     return Object.keys(status as object)[0];
   }
@@ -130,23 +138,33 @@ function parseStatus(status: unknown): string {
 }
 
 /**
- * Encodes a referral code as a 32-byte value (contract `BytesN<32>`).
- * Codes are ASCII and zero-padded to the fixed 32-byte length.
+ * Encodes a canonical referral code as a 32-byte value (contract `BytesN<32>`).
+ * The 8 ASCII characters are zero-padded, so nothing is ever truncated.
  */
 function encodeReferralCodeBytes(code: string): xdr.ScVal {
   const bytes = new Uint8Array(32);
-  const encoded = new TextEncoder().encode(code);
-  bytes.set(encoded.slice(0, 32), 0);
+  bytes.set(new TextEncoder().encode(code));
   return xdr.ScVal.scvBytes(Buffer.from(bytes));
 }
 
 /**
- * Encodes the contract's `ReferralCode` enum (None | Present(code)).
- * `None` -> empty union (`scvVec(null)`), `Present` -> single-arm union.
+ * Encodes the contract's `ReferralCode` enum (None | Present(code)). A
+ * `#[contracttype]` enum variant is a vec led by the variant name as a symbol.
  */
 function encodeReferralCode(code?: string | null): xdr.ScVal {
-  if (!code) return xdr.ScVal.scvVec(null);
-  return xdr.ScVal.scvVec([encodeReferralCodeBytes(code)]);
+  return xdr.ScVal.scvVec(
+    code
+      ? [xdr.ScVal.scvSymbol('Present'), encodeReferralCodeBytes(code)]
+      : [xdr.ScVal.scvSymbol('None')]
+  );
+}
+
+/** Encodes a hex digest as the contract's `BytesN<32>`. */
+function encodeHash32(hash: string, label: string): xdr.ScVal {
+  if (!/^[0-9a-fA-F]{64}$/.test(hash)) {
+    throw new Error(`${label} must be 32 bytes of hexadecimal data`);
+  }
+  return xdr.ScVal.scvBytes(Buffer.from(hash, 'hex'));
 }
 
 function extractInvoiceIdFromTransaction(result: unknown): bigint | null {
@@ -248,6 +266,7 @@ export async function getInvoice(id: bigint): Promise<Invoice> {
     const native = scValToNative(callResult.result!.retval);
     return {
       id: native.id,
+      asOfLedger: callResult.latestLedger,
       freelancer: native.freelancer,
       payer: native.payer,
       amount: native.amount,
@@ -260,6 +279,19 @@ export async function getInvoice(id: bigint): Promise<Invoice> {
     };
   }
   throw new Error(`Failed to get invoice ${id}`);
+}
+
+/** Who funded an invoice and how much (contract `get_funding_allocation`). */
+export async function getFundingAllocation(invoiceId: bigint): Promise<FundingAllocation> {
+  const callResult = await server.simulateTransaction(
+    buildReadTransaction(CONTRACT_ID, 'get_funding_allocation', [
+      nativeToScVal(invoiceId, { type: 'u64' }),
+    ])
+  );
+  if (!rpc.Api.isSimulationSuccess(callResult) || !callResult.result?.retval) {
+    throw new Error(`Failed to get funding allocation for invoice ${invoiceId}`);
+  }
+  return parseFundingAllocation(scValToNative(callResult.result.retval));
 }
 
 export async function getAllInvoices(): Promise<Invoice[]> {
@@ -329,19 +361,19 @@ export async function listInvoicesBySubmitter(
   }
 }
 
+/**
+ * Invoices where `payerAddress` is the payer.
+ *
+ * The contract does not export `list_invoices_by_payer`, so this filters the
+ * bounded contract scan (`getAllInvoices`) instead. Replace with an
+ * indexer-backed, address-filtered query once that resource is available
+ * (see src/lib/indexer/resources.ts).
+ */
 export async function listInvoicesByPayer(payerAddress: string): Promise<Invoice[]> {
   try {
-    const params: xdr.ScVal[] = [Address.fromString(payerAddress).toScVal()];
-    const callResult = await server.simulateTransaction(
-      buildReadTransaction(CONTRACT_ID, 'list_invoices_by_payer', params)
-    );
-    if (rpc.Api.isSimulationSuccess(callResult) && callResult.result?.retval) {
-      const native = scValToNative(callResult.result.retval);
-      if (Array.isArray(native)) {
-        return native.map(parseInvoiceFromNative);
-      }
-    }
-    return [];
+    const normalized = payerAddress.toLowerCase();
+    const invoices = await getAllInvoices();
+    return invoices.filter((invoice) => invoice.payer?.toLowerCase() === normalized);
   } catch {
     return [];
   }
@@ -409,7 +441,21 @@ export async function getWalletRoles(address: string): Promise<WalletRole[]> {
   return Array.from(roles);
 }
 
-export async function getNativeXlmBalance(address: string): Promise<number> {
+/** Close time (Unix seconds, UTC) of the latest ledger known to Stellar RPC. */
+export async function getLedgerCloseTime(): Promise<number> {
+  // RPC returns `closeTime` as a string; this SDK version does not type it.
+  const { closeTime } = (await server.getLatestLedger()) as rpc.Api.GetLatestLedgerResponse & {
+    closeTime?: string;
+  };
+  const seconds = Number(closeTime);
+  if (!Number.isFinite(seconds) || seconds <= 0) {
+    throw new Error('RPC server did not report a ledger close time.');
+  }
+  return seconds;
+}
+
+/** Native XLM balance in stroops. */
+export async function getNativeXlmBalance(address: string): Promise<bigint> {
   return fetchNativeXlmBalance(address);
 }
 
@@ -530,7 +576,7 @@ export async function approveToken({
   ];
 
   const tx = new TransactionBuilder(account, {
-    fee: '10000',
+    fee: await getInclusionFee(),
     networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(
@@ -561,6 +607,34 @@ export async function getUsdcAllowance(args: {
   tokenId?: string;
 }): Promise<bigint> {
   return getTokenAllowance(args);
+}
+
+/** Error thrown when an invoice's on-chain status or remaining amount changed since it was viewed. */
+export class InvoiceStateChangedError extends Error {
+  readonly latestInvoice: Invoice;
+
+  constructor(latestInvoice: Invoice) {
+    super(`This invoice changed: now ${latestInvoice.status}`);
+    this.name = 'InvoiceStateChangedError';
+    this.latestInvoice = latestInvoice;
+  }
+}
+
+/**
+ * Re-reads an invoice from chain and verifies its status and remaining amount
+ * match what the user saw before building a transaction.
+ */
+export async function preflightInvoiceState(
+  expected: Pick<Invoice, 'id' | 'status' | 'amount' | 'amount_paid'>
+): Promise<Invoice> {
+  const latest = await getInvoice(expected.id);
+  const remaining = (inv: Pick<Invoice, 'amount' | 'amount_paid'>) =>
+    inv.amount - (inv.amount_paid ?? 0n);
+
+  if (latest.status !== expected.status || remaining(latest) !== remaining(expected)) {
+    throw new InvoiceStateChangedError(latest);
+  }
+  return latest;
 }
 
 /** Returns the invoice amount — used to pass the correct funding amount to fund_invoice. */
@@ -838,18 +912,20 @@ export async function getAdminActions(limit: number = 50): Promise<AdminAction[]
 export async function fundInvoice(
   funder: string,
   invoice_id: bigint,
-  options: { requireOracleVerification?: boolean } = {}
+  options: { requireOracleVerification?: boolean; preflightedInvoice?: Invoice } = {}
 ) {
+  const requiredFunding =
+    options.preflightedInvoice?.amount ?? (await getInvoiceRequiredFunding(invoice_id));
   const params: xdr.ScVal[] = [
     Address.fromString(funder).toScVal(),
     nativeToScVal(invoice_id, { type: 'u64' }),
-    nativeToScVal(await getInvoiceRequiredFunding(invoice_id), { type: 'i128' }),
-    nativeToScVal(options.requireOracleVerification ?? false),
+    nativeToScVal(requiredFunding, { type: 'i128' }),
+    xdr.ScVal.scvBool(options.requireOracleVerification ?? false),
   ];
 
   const account = await server.getAccount(funder);
   const tx = new TransactionBuilder(account, {
-    fee: '10000',
+    fee: await getInclusionFee(),
     networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(
@@ -874,6 +950,86 @@ export async function fundInvoice(
   return rpc.assembleTransaction(tx, sim).build();
 }
 
+// ─── Write: transfer invoice to a new freelancer address (#1493) ──────────────
+// Submitter-only; mirrors the LP transfer flow's destination-confirmation UX
+// but shares this client builder instead of building a transaction inline.
+
+export async function transferInvoice(
+  submitter: string,
+  invoice_id: bigint,
+  new_freelancer: string,
+  payer?: string
+) {
+  if (new_freelancer === submitter || new_freelancer === payer) {
+    throw new Error('Cannot transfer an invoice to the current freelancer or the payer address.');
+  }
+  const params: xdr.ScVal[] = [
+    nativeToScVal(invoice_id, { type: 'u64' }),
+    Address.fromString(new_freelancer).toScVal(),
+  ];
+  const account = await server.getAccount(submitter);
+  const tx = new TransactionBuilder(account, {
+    fee: '10000',
+    networkPassphrase: NETWORK_PASSPHRASE,
+  })
+    .addOperation(
+      Operation.invokeHostFunction({
+        func: xdr.HostFunction.hostFunctionTypeInvokeContract(
+          new xdr.InvokeContractArgs({
+            contractAddress: Address.fromString(CONTRACT_ID).toScAddress(),
+            functionName: 'transfer_invoice',
+            args: params,
+          })
+        ),
+        auth: [],
+      })
+    )
+    .setTimeout(60 * 5)
+    .build();
+
+  const sim = await server.simulateTransaction(tx);
+  if (!rpc.Api.isSimulationSuccess(sim)) {
+    throw new Error(`Simulation failed: ${sim.error}`);
+  }
+  return rpc.assembleTransaction(tx, sim).build();
+}
+
+// ─── Read: contract-suggested discount rate for a payer (#1494) ───────────────
+// Returns bps, or null on an invalid payer or a failed read -- callers should
+// treat null as "no suggestion available" rather than blocking submission.
+
+export async function getSuggestedDiscountRate(payer: string): Promise<number | null> {
+  try {
+    const params: xdr.ScVal[] = [Address.fromString(payer).toScVal()];
+    const callResult = await server.simulateTransaction(
+      buildReadTransaction(CONTRACT_ID, 'suggested_discount_rate', params)
+    );
+    if (!rpc.Api.isSimulationSuccess(callResult) || !callResult.result?.retval) return null;
+    const native = scValToNative(callResult.result.retval);
+    return native === null || native === undefined ? null : Number(native);
+  } catch {
+    return null;
+  }
+}
+
+// ─── Read: fund queue resolution for an invoice (#1492) ───────────────────────
+// Returns the approved funder's address once the queue has resolved, or null
+// while it's still open / unresolved / the invoice has no queue at all.
+
+export async function getFundQueueResolution(invoice_id: bigint): Promise<string | null> {
+  try {
+    const params: xdr.ScVal[] = [nativeToScVal(invoice_id, { type: 'u64' })];
+    const callResult = await server.simulateTransaction(
+      buildReadTransaction(CONTRACT_ID, 'get_queue_resolution', params)
+    );
+    if (!rpc.Api.isSimulationSuccess(callResult) || !callResult.result?.retval) return null;
+    const native = scValToNative(callResult.result.retval);
+    return native ?? null;
+  } catch {
+    return null;
+  }
+}
+
 // ─── Write: mark paid ─────────────────────────────────────────────────────────
 
 export async function markPaid(payer: string, invoice_id: bigint, amount: bigint) {
@@ -883,7 +1039,7 @@ export async function markPaid(payer: string, invoice_id: bigint, amount: bigint
   ];
   const account = await server.getAccount(payer);
   const tx = new TransactionBuilder(account, {
-    fee: '10000',
+    fee: await getInclusionFee(),
     networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(
@@ -911,11 +1067,11 @@ export async function markPaid(payer: string, invoice_id: bigint, amount: bigint
 export async function appealDefault(payer: string, invoice_id: bigint, evidence_hash: string) {
   const params: xdr.ScVal[] = [
     nativeToScVal(invoice_id, { type: 'u64' }),
-    nativeToScVal(evidence_hash),
+    encodeHash32(evidence_hash, 'Appeal evidence hash'),
   ];
   const account = await server.getAccount(payer);
   const tx = new TransactionBuilder(account, {
-    fee: '10000',
+    fee: await getInclusionFee(),
     networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(
@@ -945,11 +1101,11 @@ export async function appealDefault(payer: string, invoice_id: bigint, evidence_
 export async function disputeInvoice(payer: string, invoice_id: bigint, reason_hash: string) {
   const params: xdr.ScVal[] = [
     nativeToScVal(invoice_id, { type: 'u64' }),
-    nativeToScVal(reason_hash),
+    encodeHash32(reason_hash, 'Dispute reason hash'),
   ];
   const account = await server.getAccount(payer);
   const tx = new TransactionBuilder(account, {
-    fee: '10000',
+    fee: await getInclusionFee(),
     networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(
@@ -1005,7 +1161,7 @@ export async function claimDefault(funder: string, invoice_id: bigint) {
   ];
   const account = await server.getAccount(funder);
   const tx = new TransactionBuilder(account, {
-    fee: '10000',
+    fee: await getInclusionFee(),
     networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(
@@ -1063,7 +1219,7 @@ export async function submitInvoice(
 
   const account = await server.getAccount(args.freelancer);
   const tx = new TransactionBuilder(account, {
-    fee: '10000',
+    fee: await getInclusionFee(),
     networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(
@@ -1125,7 +1281,7 @@ export async function updateInvoice(args: UpdateInvoiceArgs): Promise<{ tx: Tran
 
   const account = await server.getAccount(args.freelancer);
   const tx = new TransactionBuilder(account, {
-    fee: '10000',
+    fee: await getInclusionFee(),
     networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(
@@ -1156,18 +1312,29 @@ export async function cancelInvoice(
   freelancer: string,
   invoiceId: bigint
 ): Promise<{ tx: Transaction }> {
-  // Use a default sequence number / account for preparing or real one if needed
+  // A real source account is required: a fabricated sequence number would
+  // produce an invalid transaction and hide the real cause (unfunded account
+  // or unavailable RPC). Surface the failure before the wallet opens (#1487).
   let account: Account;
   try {
     account = await server.getAccount(freelancer);
-  } catch {
-    account = new Account(freelancer, '1');
+  } catch (error) {
+    const raw = error instanceof Error ? error.message : String(error);
+    const isNotFound = /\b404\b|not found|unfunded|does not exist/i.test(raw);
+    const formatted = formatContractError(
+      error instanceof RpcTimeoutError
+        ? error
+        : isNotFound
+          ? new Error(`Account not found or not funded: ${freelancer}`)
+          : new Error(`Network unavailable: could not load account ${freelancer}.`)
+    );
+    throw new Error(formatted.userFriendlyMessage, { cause: error });
   }
 
   const contract = new Contract(CONTRACT_ID);
 
   const txUrl = new TransactionBuilder(account, {
-    fee: BASE_FEE,
+    fee: await getInclusionFee(),
     networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(contract.call('cancel_invoice', nativeToScVal(invoiceId, { type: 'u64' })))
@@ -1183,6 +1350,63 @@ export async function cancelInvoice(
   return { tx: finalTx };
 }
 
+/**
+ * Builds a permissionless contract call (`expire_invoice`, `auto_resolve_dispute`)
+ * that takes only an invoice id. The caller is any connected account; a real
+ * source account is required for the same reason as `cancelInvoice`.
+ */
+async function buildPermissionlessInvoiceCall(
+  caller: string,
+  method: 'expire_invoice' | 'auto_resolve_dispute',
+  invoiceId: bigint
+): Promise<{ tx: Transaction }> {
+  let account: Account;
+  try {
+    account = await server.getAccount(caller);
+  } catch (error) {
+    const raw = error instanceof Error ? error.message : String(error);
+    const isNotFound = /\b404\b|not found|unfunded|does not exist/i.test(raw);
+    const formatted = formatContractError(
+      error instanceof RpcTimeoutError
+        ? error
+        : isNotFound
+          ? new Error(`Account not found or not funded: ${caller}`)
+          : new Error(`Network unavailable: could not load account ${caller}.`)
+    );
+    throw new Error(formatted.userFriendlyMessage, { cause: error });
+  }
+
+  const contract = new Contract(CONTRACT_ID);
+  const txUrl = new TransactionBuilder(account, {
+    fee: await getInclusionFee(),
+    networkPassphrase: NETWORK_PASSPHRASE,
+  })
+    .addOperation(contract.call(method, nativeToScVal(invoiceId, { type: 'u64' })))
+    .setTimeout(60 * 5)
+    .build();
+
+  const sim = await server.simulateTransaction(txUrl);
+  if (!rpc.Api.isSimulationSuccess(sim)) {
+    throw new Error(`Simulation failed: ${'error' in sim ? sim.error : 'unknown error'}`);
+  }
+
+  const finalTx = rpc.assembleTransaction(txUrl, sim).build();
+  return { tx: finalTx };
+}
+
+/** Builds `expire_invoice` for a past-due, unfunded (Pending) invoice. */
+export async function expireInvoice(caller: string, invoiceId: bigint): Promise<{ tx: Transaction }> {
+  return buildPermissionlessInvoiceCall(caller, 'expire_invoice', invoiceId);
+}
+
+/** Builds `auto_resolve_dispute` once the contract's dispute timeout has elapsed. */
+export async function autoResolveDispute(
+  caller: string,
+  invoiceId: bigint
+): Promise<{ tx: Transaction }> {
+  return buildPermissionlessInvoiceCall(caller, 'auto_resolve_dispute', invoiceId);
+}
+
 export interface ReferralStats {
   total_invoices: number;
   total_volume: bigint;
@@ -1191,8 +1415,11 @@ export interface ReferralStats {
 // ... existing code ...
 
 export async function getReferralStats(code: string): Promise<ReferralStats> {
+  const canonical = normalizeReferralCode(code);
+  if (!canonical) return { total_invoices: 0, total_volume: 0n };
+
   try {
-    const params: xdr.ScVal[] = [encodeReferralCodeBytes(code)];
+    const params: xdr.ScVal[] = [encodeReferralCodeBytes(canonical)];
     const callResult = await server.simulateTransaction(
       buildReadTransaction(CONTRACT_ID, 'get_referral_stats', params)
     );
@@ -1254,7 +1481,7 @@ export async function submitInvoiceTransaction({
   ];
 
   const tx = new TransactionBuilder(sourceAccount, {
-    fee: BASE_FEE,
+    fee: await getInclusionFee(),
     networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(
@@ -1275,9 +1502,11 @@ export async function submitInvoiceTransaction({
   }
 
   const simulatedInvoiceId = BigInt(scValToNative(simulated.result.retval));
-  const prepared = await server.prepareTransaction(tx);
+  const prepared = rpc.assembleTransaction(tx, simulated).build();
   const signedXdr = await signTx(prepared.toXDR());
   const signedTx = TransactionBuilder.fromXDR(signedXdr, NETWORK_PASSPHRASE) as Transaction;
+  const localHash = signedTx.hash().toString('hex');
+  recordPendingTransaction({ hash: localHash, label: 'submit_invoice' });
   const sent = await server.sendTransaction(signedTx);
 
   if (!sent.hash || !sent.status) {
@@ -1289,7 +1518,10 @@ export async function submitInvoiceTransaction({
 
   // Recorded before polling so a reload during confirmation can still be
   // reconciled from network truth afterwards (#1143).
-  recordPendingTransaction({ hash: sent.hash, label: 'submit_invoice' });
+  if (sent.hash !== localHash) {
+    removePendingTransaction(localHash);
+    recordPendingTransaction({ hash: sent.hash, label: 'submit_invoice' });
+  }
 
   const finalResult = await server.pollTransaction(sent.hash, { attempts: POLL_ATTEMPTS });
   if (finalResult.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
@@ -1407,7 +1639,7 @@ export async function buildApproveTokenTransaction({
   const expirationLedger = latestLedger.sequence + DEFAULT_TOKEN_ALLOWANCE_LEDGER_BUFFER;
 
   const tx = new TransactionBuilder(account, {
-    fee: BASE_FEE,
+    fee: await getInclusionFee(),
     networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(
@@ -1476,10 +1708,16 @@ export async function submitSignedTransaction({
   onStatus?: (stage: SubmissionProgress) => void;
   pendingLabel?: string;
 }): Promise<{ txHash: string }> {
-  const prepared = await server.prepareTransaction(tx);
+  const simulated = await server.simulateTransaction(tx);
+  if (!rpc.Api.isSimulationSuccess(simulated)) {
+    throw new Error('Transaction simulation failed.');
+  }
+  const prepared = rpc.assembleTransaction(tx, simulated).build();
   const signedXdr = await signTx(prepared.toXDR());
   onStatus?.('signed');
   const signedTx = TransactionBuilder.fromXDR(signedXdr, NETWORK_PASSPHRASE) as Transaction;
+  const localHash = signedTx.hash().toString('hex');
+  recordPendingTransaction({ hash: localHash, label: pendingLabel });
   const sent = await server.sendTransaction(signedTx);
 
   if (!sent.hash || !sent.status) {
@@ -1492,7 +1730,10 @@ export async function submitSignedTransaction({
   onStatus?.('submitted');
   // Recorded before polling so a reload during confirmation can still be
   // reconciled from network truth afterwards (#1143).
-  recordPendingTransaction({ hash: sent.hash, label: pendingLabel });
+  if (sent.hash !== localHash) {
+    removePendingTransaction(localHash);
+    recordPendingTransaction({ hash: sent.hash, label: pendingLabel });
+  }
   onStatus?.('confirming');
 
   const finalResult = await server.pollTransaction(sent.hash, { attempts: POLL_ATTEMPTS });
@@ -1519,7 +1760,7 @@ export async function convertInvoiceToken(
   ];
   const account = await server.getAccount(freelancer);
   const tx = new TransactionBuilder(account, {
-    fee: '10000',
+    fee: await getInclusionFee(),
     networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(
@@ -1596,7 +1837,7 @@ export async function depositPremium(lpAddress: string, amount: bigint) {
   ];
   const account = await server.getAccount(lpAddress);
   const tx = new TransactionBuilder(account, {
-    fee: '10000',
+    fee: await getInclusionFee(),
     networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(
@@ -1628,7 +1869,7 @@ export async function claimInsurance(lpAddress: string, invoiceId: bigint) {
   ];
   const account = await server.getAccount(lpAddress);
   const tx = new TransactionBuilder(account, {
-    fee: '10000',
+    fee: await getInclusionFee(),
     networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(
@@ -1671,7 +1912,7 @@ export async function adminApproveToken(
   ];
   const account = await server.getAccount(adminAddress);
   const tx = new TransactionBuilder(account, {
-    fee: '10000',
+    fee: await getInclusionFee(),
     networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(
@@ -1707,7 +1948,7 @@ export async function adminRemoveToken(
   const params: xdr.ScVal[] = [Address.fromString(tokenId).toScVal()];
   const account = await server.getAccount(adminAddress);
   const tx = new TransactionBuilder(account, {
-    fee: '10000',
+    fee: await getInclusionFee(),
     networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(

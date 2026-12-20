@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import i18n from '@/i18n';
 import type { DecodedTransaction } from '../decodeTransaction';
-import { findTransactionPatternMismatches } from '../transactionPattern';
+import {
+  findTransactionPatternMismatches as findMismatches,
+  getTransactionArgumentSchemas,
+  type ExpectedTransactionAction,
+} from '../transactionPattern';
 
 const fundTransaction: DecodedTransaction = {
   sourceAccount: 'GTEST',
@@ -21,9 +26,64 @@ const fundTransaction: DecodedTransaction = {
   ],
 };
 
+/** The English copy the preview renders, without its `<v>` markup. */
+function findTransactionPatternMismatches(...args: Parameters<typeof findMismatches>): string[] {
+  return findMismatches(...args).map(({ key, values }) =>
+    i18n.t(key, values).replace(/<\/?v>/g, '')
+  );
+}
+
 describe('findTransactionPatternMismatches', () => {
+  it.each([
+    ['claim_default', ['address', 'u64']],
+    ['appeal_default', ['u64', 'bytes']],
+  ] as const)('accepts the %s contract payload shape', (action, types) => {
+    const decoded: DecodedTransaction = {
+      ...fundTransaction,
+      operations: [
+        {
+          ...fundTransaction.operations[0],
+          functionName: action,
+          args: types.map((type, index) => ({ name: `arg${index}`, type, value: String(index) })),
+        },
+      ],
+    };
+    expect(findTransactionPatternMismatches(decoded, action)).toEqual([]);
+  });
+
   it('accepts a legitimate transaction for the UI action that initiated it', () => {
     expect(findTransactionPatternMismatches(fundTransaction, 'fund_invoice')).toEqual([]);
+  });
+
+  describe('transaction argument schemas', () => {
+    it.each<ExpectedTransactionAction>([
+      'approve',
+      'appeal_default',
+      'cancel_invoice',
+      'cast_vote',
+      'claim_default',
+      'create_proposal',
+      'execute_proposal',
+      'dispute_invoice',
+      'fund_invoice',
+      'mark_paid',
+      'submit_invoice',
+      'veto_proposal',
+    ])('declares human names for every %s argument variant', (action) => {
+      const shape = getTransactionArgumentSchemas(action);
+      expect(shape.length).toBeGreaterThan(0);
+      expect(shape.every((argument) => argument.name.length > 0)).toBe(true);
+    });
+
+    it('maps submit invoice amount, due date and discount rate semantically', () => {
+      expect(getTransactionArgumentSchemas('submit_invoice', 7)).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ name: 'Amount', kind: 'tokenAmount', tokenArgIndex: 5 }),
+          expect.objectContaining({ name: 'Due date', kind: 'timestamp' }),
+          expect.objectContaining({ name: 'Discount rate', kind: 'bps' }),
+        ])
+      );
+    });
   });
 
   it('flags a payload that does not match the action that initiated it', () => {

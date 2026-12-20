@@ -1,10 +1,14 @@
 import type { NextConfig } from 'next';
 import withPWA from 'next-pwa';
 import { withSentryConfig } from '@sentry/nextjs';
-import { assertNoPublicIndexerSecrets } from './src/lib/indexer/env-guard';
+import { validateNetworkConfig } from './src/lib/security/networkConfig';
+import { validateWalletConnectConfig } from './src/lib/security/walletConnectGuard';
+import { buildConnectSrc } from './src/lib/security/csp';
 
-// Fail the build before Next.js can inline an indexer credential into browser bundles.
-assertNoPublicIndexerSecrets();
+// Reject incoherent mainnet deployments during `next build`.
+validateNetworkConfig(process.env, process.env.NODE_ENV === 'production');
+// Reject enabling WalletConnect while only the stripped connector stub exists (#1464).
+validateWalletConnectConfig(process.env, process.env.NODE_ENV === 'production');
 
 const nextConfig: NextConfig & { allowedDevOrigins?: string[] } = {
   reactStrictMode: true,
@@ -20,33 +24,6 @@ const nextConfig: NextConfig & { allowedDevOrigins?: string[] } = {
         // applied to every page (including wallet signing flows) and API route.
         source: '/:path*',
         headers: [
-          {
-            key: 'Content-Security-Policy',
-            value: [
-              "default-src 'self'",
-              "script-src 'self' 'unsafe-inline' 'unsafe-eval' *.vercel.app",
-              "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-              "font-src 'self' https://fonts.gstatic.com",
-              "img-src 'self' data: https:",
-              "media-src 'self'",
-              [
-                "connect-src 'self'",
-                'https://stellar.expert',
-                'https://horizon.stellar.org',
-                'https://horizon-testnet.stellar.org',
-                'https://rpc-futurenet.stellar.org',
-                'https://soroban-testnet.stellar.org',
-                'https://soroban-rpc.stellar.org',
-                'https://*.supabase.co',
-                'https://api.github.com',
-              ].join(' '),
-              "frame-ancestors 'none'",
-              "object-src 'none'",
-              "base-uri 'self'",
-              "form-action 'self'",
-              'upgrade-insecure-requests',
-            ].join('; '),
-          },
           {
             key: 'X-Content-Type-Options',
             value: 'nosniff',
@@ -76,12 +53,22 @@ const nextConfig: NextConfig & { allowedDevOrigins?: string[] } = {
         headers: [
           {
             key: 'Content-Security-Policy',
-            value: [
-              "default-src 'none'",
-              "frame-ancestors 'none'",
-              "base-uri 'none'",
-              "form-action 'none'",
-            ].join('; '),
+            value: `
+              default-src 'self';
+              script-src 'self' 'unsafe-inline' 'unsafe-eval' *.vercel.app;
+              style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
+              font-src 'self' https://fonts.gstatic.com;
+              img-src 'self' data: https:;
+              media-src 'self';
+              connect-src ${buildConnectSrc(process.env, process.env.NODE_ENV === 'production')};
+              frame-ancestors 'none';
+              object-src 'none';
+              base-uri 'self';
+              form-action 'self';
+              upgrade-insecure-requests;
+            `
+              .replace(/\s+/g, ' ')
+              .trim(),
           },
           {
             key: 'X-Content-Type-Options',
@@ -242,15 +229,21 @@ const pwaWrapped = withPWA({
   ],
 })(nextConfig);
 
-// Wrap with Sentry to enable source map upload at build time.
-// Source maps are deleted from the Vercel CDN after upload (hideSourceMaps: true)
-// so they are not publicly accessible. See docs/sentry-integration.md.
+// Wrap with Sentry to enable source map upload at build time. Builds use Turbopack, where the
+// SDK uploads from Next's `runAfterProductionCompile` hook (requires @sentry/nextjs >= 10) and
+// then deletes the maps so they are never served. See docs/sentry-integration.md.
 export default withSentryConfig(pwaWrapped, {
   org: process.env.SENTRY_ORG,
   project: process.env.SENTRY_PROJECT,
+  authToken: process.env.SENTRY_AUTH_TOKEN,
   silent: !process.env.CI,
   sourcemaps: {
+    // Without a token nothing can be uploaded, so do not generate browser source maps that
+    // would otherwise be deployed publicly.
+    disable: !process.env.SENTRY_AUTH_TOKEN,
     deleteSourcemapsAfterUpload: true,
   },
-  disableLogger: true,
+  webpack: {
+    treeshake: { removeDebugLogging: true },
+  },
 });

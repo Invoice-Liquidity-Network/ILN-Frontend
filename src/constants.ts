@@ -46,8 +46,6 @@ export const ILN_TOKEN_CONTRACT_ID = process.env.NEXT_PUBLIC_ILN_TOKEN_CONTRACT_
 export const NEXT_PUBLIC_NFT_ENABLED = process.env.NEXT_PUBLIC_NFT_ENABLED === 'true';
 /** Optional override for a dedicated NFT contract. Defaults to {@link CONTRACT_ID}. */
 export const NFT_CONTRACT_ID = process.env.NEXT_PUBLIC_NFT_CONTRACT_ID || CONTRACT_ID;
-/** Optional Soroban read method used to resolve a metadata URI for `tokenId`. */
-export const NFT_METADATA_METHOD = process.env.NEXT_PUBLIC_NFT_METADATA_METHOD || 'token_uri';
 /**
  * Optional hints to improve event parsing without code changes.
  * Format: `mint:Minted,mint;transfer:Transfer,transfer;burn:Burned,burn`
@@ -72,17 +70,11 @@ export const INDEXER_DEFAULT_TIMEOUT_MS = 10_000;
 /**
  * Maximum retry attempts for transient indexer failures (#1108).
  */
-export const INDEXER_API_URL =
-  process.env.NEXT_PUBLIC_INDEXER_API_URL || 'https://api.iln.example.com';
 export const INDEXER_DEFAULT_RETRIES = 2;
 
 /**
  * Base backoff in milliseconds for exponential retry (#1108).
  */
-export const INDEXER_SERVER_URL =
-  process.env.INDEXER_URL ||
-  process.env.NEXT_PUBLIC_INDEXER_API_URL ||
-  'https://api.iln.example.com';
 export const INDEXER_DEFAULT_BACKOFF_MS = 300;
 
 /**

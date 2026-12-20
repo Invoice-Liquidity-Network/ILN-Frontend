@@ -144,7 +144,8 @@ The checked-in example ships with safe Stellar Testnet defaults, so local UI dev
 | -------------------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------- |
 | `NEXT_PUBLIC_CONTRACT_ID`              | `CD3TE3IAHM737P236XZL2OYU275ZKD6MN7YH7PYYAXYIGEH55OPEWYJC` | Invoice Factoring smart contract ID on Soroban Testnet.        |
 | `NEXT_PUBLIC_NETWORK_PASSPHRASE`       | `Test SDF Network ; September 2015`                        | Stellar network passphrase.                                    |
-| `NEXT_PUBLIC_RPC_URL`                  | `https://soroban-testnet.stellar.org`                      | Soroban RPC endpoint.                                          |
+| `NEXT_PUBLIC_RPC_URL`                  | `https://soroban-testnet.stellar.org`                      | Soroban RPC endpoint (kept for backwards compatibility).       |
+| `NEXT_PUBLIC_RPC_URLS`                 | (unset)                                                    | Optional comma-separated ordered Soroban RPC endpoints. Read calls fail over on transport errors; writes stay pinned. https is required in production. |
 | `NEXT_PUBLIC_NETWORK_NAME`             | `TESTNET`                                                  | Human-readable network label (`TESTNET`, `MAINNET`, `LOCAL`).  |
 | `NEXT_PUBLIC_STELLAR_NETWORK`          | `testnet`                                                  | Network type identifier (`testnet`, `public`).                 |
 | `NEXT_PUBLIC_SEP10_HOME_DOMAIN`        | _(unset)_                                                  | Optional SEP-10 home domain; defaults to the browser hostname. |
@@ -158,15 +159,14 @@ The checked-in example ships with safe Stellar Testnet defaults, so local UI dev
 <details>
 <summary><b>Feature flags</b></summary>
 
-| Variable                             | Default     | Description                                                       |
-| ------------------------------------ | ----------- | ----------------------------------------------------------------- |
-| `NEXT_PUBLIC_INSURANCE_POOL_ENABLED` | `false`     | Enables the liquidity insurance pool UI.                          |
-| `NEXT_PUBLIC_ORACLE_ENABLED`         | `false`     | Displays oracle price-feed verification badges.                   |
-| `NEXT_PUBLIC_NFT_ENABLED`            | `false`     | Enables Soroban Invoice NFT metadata display.                     |
-| `NEXT_PUBLIC_NFT_CONTRACT_ID`        | _(unset)_   | Overrides the NFT contract ID (defaults to the main contract ID). |
-| `NEXT_PUBLIC_NFT_METADATA_METHOD`    | `token_uri` | Contract method used to resolve NFT metadata.                     |
-| `NEXT_PUBLIC_NFT_EVENT_HINTS`        | _(unset)_   | Optional event-name hints for NFT event parsing.                  |
-| `NEXT_PUBLIC_API_MOCKING`            | `disabled`  | Set to `enabled` to start MSW mocks in local development.         |
+| Variable                             | Default    | Description                                                       |
+| ------------------------------------ | ---------- | ----------------------------------------------------------------- |
+| `NEXT_PUBLIC_INSURANCE_POOL_ENABLED` | `false`    | Enables the liquidity insurance pool UI.                          |
+| `NEXT_PUBLIC_ORACLE_ENABLED`         | `false`    | Displays oracle price-feed verification badges.                   |
+| `NEXT_PUBLIC_NFT_ENABLED`            | `false`    | Enables Soroban Invoice NFT metadata display.                     |
+| `NEXT_PUBLIC_NFT_CONTRACT_ID`        | _(unset)_  | Overrides the NFT contract ID (defaults to the main contract ID). |
+| `NEXT_PUBLIC_NFT_EVENT_HINTS`        | _(unset)_  | Optional event-name hints for NFT event parsing.                  |
+| `NEXT_PUBLIC_API_MOCKING`            | `disabled` | Set to `enabled` to start MSW mocks in local development.         |
 
 See [docs/feature-flags.md](docs/feature-flags.md) for the full reference, including where each flag is read.
 

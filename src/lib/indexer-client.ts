@@ -23,7 +23,11 @@ import {
 import type { IndexerBoundaryStatus } from '@/lib/indexer-boundary';
 import { isIndexerErrorCode, type IndexerErrorCode } from '@/lib/indexer/errors';
 import { isIndexerFreshness } from '@/lib/indexer/freshness';
-import type { IndexerResourceName, IndexerResponseMeta } from '@/lib/indexer/types';
+import type {
+  IndexerInvoiceRecord,
+  IndexerResourceName,
+  IndexerResponseMeta,
+} from '@/lib/indexer/types';
 import type { MonthlyDefaultBucket, MonthlyDefaultWithMA } from '@/utils/defaultRate';
 import { calculateMovingAverage } from '@/utils/defaultRate';
 import type { DailyFundingBucket } from '@/components/charts/FundingChart';
@@ -153,6 +157,14 @@ export const INDEXER_PROXY_BASE = '/api/indexer';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isNonNegativeFinite(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+
+function isNonNegativeCount(value: unknown): value is number {
+  return isNonNegativeFinite(value) && Number.isSafeInteger(value);
 }
 
 /** How each proxy error code maps onto this client's normalized error states. */
@@ -303,6 +315,22 @@ export function validateInvoiceEvents(payload: unknown): RawInvoiceEvent[] {
   return payload as RawInvoiceEvent[];
 }
 
+export function validateInvoiceRecords(payload: unknown): IndexerInvoiceRecord[] {
+  if (
+    !Array.isArray(payload) ||
+    payload.some((item) => !item || typeof item !== 'object' || Array.isArray(item))
+  ) {
+    throw new IndexerClientError({
+      type: 'malformed',
+      message: 'Indexer invoice payload must be an array of invoice records',
+      status: 422,
+      boundaryStatus: 'malformed',
+      isRetryable: false,
+    });
+  }
+  return payload as IndexerInvoiceRecord[];
+}
+
 export function validateDefaultAnalytics(payload: unknown): MonthlyDefaultBucket[] {
   if (!payload || typeof payload !== 'object') {
     throw new IndexerClientError({
@@ -345,9 +373,10 @@ export function validateDefaultAnalytics(payload: unknown): MonthlyDefaultBucket
     if (
       typeof b.date !== 'string' ||
       typeof b.label !== 'string' ||
-      typeof b.defaulted !== 'number' ||
-      typeof b.funded !== 'number' ||
-      typeof b.defaultRate !== 'number'
+      !isNonNegativeCount(b.defaulted) ||
+      !isNonNegativeCount(b.funded) ||
+      !isNonNegativeFinite(b.defaultRate) ||
+      b.defaultRate > 100
     ) {
       throw new IndexerClientError({
         type: 'malformed',
@@ -404,9 +433,18 @@ export function validateFundingAnalytics(payload: unknown): DailyFundingBucket[]
     if (
       typeof b.date !== 'string' ||
       typeof b.label !== 'string' ||
-      typeof b.total_usdc_equiv !== 'number' ||
-      typeof b.invoices_funded !== 'number' ||
-      !Array.isArray(b.tokens)
+      !isNonNegativeFinite(b.total_usdc_equiv) ||
+      !isNonNegativeCount(b.invoices_funded) ||
+      !Array.isArray(b.tokens) ||
+      !b.tokens.every(
+        (token) =>
+          isRecord(token) &&
+          typeof token.symbol === 'string' &&
+          token.symbol.length > 0 &&
+          isNonNegativeFinite(token.amount) &&
+          typeof token.color === 'string' &&
+          token.color.length > 0
+      )
     ) {
       throw new IndexerClientError({
         type: 'malformed',
@@ -563,6 +601,7 @@ export async function fetchIndexer<T = unknown>(
           attempt++;
           const backoff = Math.min(
             maxBackoffMs,
+            // Jitter spreads indexer retries from concurrent clients.
             baseBackoffMs * 2 ** (attempt - 1) + Math.random() * 50
           );
           await sleep(backoff, userSignal);
@@ -628,6 +667,7 @@ export async function fetchIndexer<T = unknown>(
         attempt++;
         const backoff = Math.min(
           maxBackoffMs,
+          // Jitter spreads indexer retries from concurrent clients.
           baseBackoffMs * 2 ** (attempt - 1) + Math.random() * 50
         );
         await sleep(backoff, userSignal);
@@ -668,6 +708,7 @@ export async function fetchIndexer<T = unknown>(
           attempt++;
           const backoff = Math.min(
             maxBackoffMs,
+            // Jitter spreads indexer retries from concurrent clients.
             baseBackoffMs * 2 ** (attempt - 1) + Math.random() * 50
           );
           await sleep(backoff, userSignal);
@@ -690,6 +731,7 @@ export async function fetchIndexer<T = unknown>(
         attempt++;
         const backoff = Math.min(
           maxBackoffMs,
+          // Jitter spreads indexer retries from concurrent clients.
           baseBackoffMs * 2 ** (attempt - 1) + Math.random() * 50
         );
         await sleep(backoff, userSignal);
@@ -712,6 +754,55 @@ export async function fetchInvoiceEvents(
     validate: validateInvoiceEvents,
     expectedResource: 'invoice.events',
   });
+}
+
+export interface InvoiceIndexerFilters {
+  status?: string;
+  payer?: string;
+  freelancer?: string;
+  funder?: string;
+}
+
+export interface InvoiceIndexerPage {
+  invoices: IndexerInvoiceRecord[];
+  nextCursor: string | null;
+  freshness: IndexerResponseMeta['freshness'];
+}
+
+/** Fetch one cursor page of invoices through the same-origin indexer proxy. */
+export async function fetchInvoicesPage(
+  cursor: string | null = null,
+  limit = 50,
+  filters: InvoiceIndexerFilters = {},
+  options: IndexerRequestOptions = {}
+): Promise<InvoiceIndexerPage> {
+  const offset = cursor ?? '0';
+  if (!/^\d{1,20}$/.test(offset) || !Number.isInteger(limit) || limit < 1 || limit > 100) {
+    throw new RangeError('Invoice cursor must be a non-negative integer and limit must be 1–100.');
+  }
+
+  const query = new URLSearchParams({ cursor: offset, limit: String(limit) });
+  for (const [key, value] of Object.entries(filters)) {
+    if (value) query.set(key, value);
+  }
+
+  let freshness: IndexerResponseMeta['freshness'] | undefined;
+  const invoices = await fetchIndexer<IndexerInvoiceRecord[]>(`/invoices?${query}`, {
+    ...options,
+    expectedResource: 'invoices',
+    validate: validateInvoiceRecords,
+    onMeta: (meta) => {
+      freshness = meta.freshness;
+      options.onMeta?.(meta);
+    },
+  });
+
+  const nextOffset = BigInt(offset) + BigInt(invoices.length);
+  return {
+    invoices,
+    nextCursor: invoices.length === limit ? nextOffset.toString() : null,
+    freshness: freshness!,
+  };
 }
 
 export async function fetchDefaultAnalytics(

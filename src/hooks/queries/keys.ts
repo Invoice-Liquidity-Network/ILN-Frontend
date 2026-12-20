@@ -17,8 +17,15 @@ export const invoiceKeys = {
   all: ['invoices'] as const,
   /** A single invoice by id. */
   detail: (id: bigint | string | number | null | undefined) => ['invoice', id?.toString()] as const,
+  /** Indexed settlement time of a paid invoice. */
+  settlement: (id: string) => ['invoice-settlement', id] as const,
   /** Total invoice count (cheap counter used by the homepage ticker). */
   count: ['invoice-count'] as const,
+};
+
+export const walletKeys = {
+  /** Wallet-derived balances and allowances. */
+  all: ['wallet'] as const,
 };
 
 export const statsKeys = {
@@ -64,8 +71,7 @@ export const capKeys = {
   maxInvoiceAmount: ['protocol-caps', 'max-invoice-amount'] as const,
   tokenVolumeCap: (tokenId?: string | null) =>
     ['protocol-caps', 'token-volume-cap', tokenId ?? ''] as const,
-  summary: (tokenId?: string | null) =>
-    ['protocol-caps', 'summary', tokenId ?? ''] as const,
+  summary: (tokenId?: string | null) => ['protocol-caps', 'summary', tokenId ?? ''] as const,
 };
 
 export const adminKeys = {

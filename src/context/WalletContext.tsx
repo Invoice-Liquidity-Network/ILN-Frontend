@@ -58,6 +58,7 @@ import {
   Sep10Error,
   type Sep10Session,
 } from '@/utils/sep10';
+import { sep10Session } from '@/lib/sep10Session';
 
 type WalletProviderName = WalletProviderType;
 
@@ -97,7 +98,7 @@ export interface WalletContextType {
   /** True when another tab changed the wallet session and this tab was cleared. */
   sessionConflict: boolean;
   connect: () => Promise<void>;
-  connectWalletConnect: (customAddress?: string) => Promise<void>;
+  connectWalletConnect: () => Promise<void>;
   disconnect: () => void;
   signTx: (txXdr: string) => Promise<string>;
   switchNetwork: () => Promise<void>;
@@ -172,8 +173,21 @@ export const WalletProvider: React.FC<WalletProviderProps> = ({
   const checkingWalletRef = useRef(false);
 
   const setAuthSession = useCallback((session: Sep10Session | null) => {
+    const previous = authSessionRef.current;
     authSessionRef.current = session;
     setAuthSessionState(session);
+    // Mirror the session into the shared store (#1397). Clearing covers disconnect,
+    // account change and network change, since each of those calls setAuthSession(null).
+    if (session) {
+      sep10Session.setSession({
+        token: session.token,
+        accountId: session.address,
+        expiresAt: Math.floor(session.expiresAt / 1000),
+        homeDomain: session.homeDomain,
+      });
+    } else if (previous) {
+      sep10Session.clearSession("account_changed");
+    }
   }, []);
 
   const updateAddress = useCallback(
@@ -816,14 +830,14 @@ export const WalletProvider: React.FC<WalletProviderProps> = ({
     }
   };
 
-  const connectWalletConnectProvider = async (customAddress?: string) => {
+  const connectWalletConnectProvider = async () => {
     setIsSelectingProvider(false);
     setError(null);
     setSessionConflict(false);
     const toastId = addToast({ type: 'pending', title: 'Connecting via WalletConnect...' });
 
     try {
-      const session = await connectWalletConnect({ address: customAddress });
+      const session = await connectWalletConnect();
       if (session?.address) {
         clearWalletDisconnectMarker();
         updateAddress(session.address);
@@ -958,9 +972,14 @@ export const WalletProvider: React.FC<WalletProviderProps> = ({
       assertNoCrossTabChange();
       assertGenerationUnchanged();
 
-      const signed = await signTransaction(txXdr, {
-        networkPassphrase: NETWORK_PASSPHRASE,
-      });
+      const signed =
+        selectedProvider === 'walletconnect'
+          ? await signTransactionWithWalletConnect(txXdr, {
+              networkPassphrase: NETWORK_PASSPHRASE,
+            })
+          : await signTransaction(txXdr, {
+              networkPassphrase: NETWORK_PASSPHRASE,
+            });
 
       assertNoCrossTabChange();
       assertGenerationUnchanged();
@@ -1166,8 +1185,6 @@ export const WalletProvider: React.FC<WalletProviderProps> = ({
       setAuthSession(null);
       setAuthStatus('idle');
       setAuthError(null);
-      setSelectedProvider('walletconnect');
-      setStoredWalletProvider('walletconnect');
       void connectWalletConnectProvider();
     };
 

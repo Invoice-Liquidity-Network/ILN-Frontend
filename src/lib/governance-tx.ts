@@ -66,16 +66,18 @@ import {
   GOVERNANCE_CONTRACT_CONFIGURED,
   GOVERNANCE_CONTRACT_ID,
   NETWORK_PASSPHRASE,
-  RPC_URL,
 } from '@/constants';
 import { isCancellationError } from './transaction-lifecycle';
+import { ENTRYPOINT_MISSING_PATTERN } from '@/lib/contract/errors';
 import {
   findPendingOperation,
   recordPendingTransaction,
   removePendingTransaction,
 } from './pending-transactions';
+import { describeGovernanceError } from '@/lib/contract/governance-errors';
+import { getRpcClient } from '@/utils/rpc-client';
 
-const server = new rpc.Server(RPC_URL);
+const server = getRpcClient();
 
 /**
  * Governance mutation entry points on `iln_governance`.
@@ -367,9 +369,6 @@ export function isGovernanceUnavailableError(error: unknown): error is Governanc
  * governance support returns (`Error(WasmVm, MissingValue)`), so it is
  * reported as "governance unavailable" rather than as a user-fixable error.
  */
-const ENTRYPOINT_MISSING_PATTERN =
-  /WasmVm.*MissingValue|MissingValue.*WasmVm|non-existent (?:export|function)|missing (?:export|function)/i;
-
 /** Required authorization absent or not satisfiable by the signing account. */
 const UNAUTHORIZED_PATTERN =
   /Error\(Auth[,)]|InvalidAction|require_auth|unauthorized|not authorized|signature .*not .*valid/i;
@@ -448,14 +447,18 @@ export function classifyGovernanceSimulationError(
 
   const contractError = CONTRACT_ERROR_PATTERN.exec(rawError);
   if (contractError) {
+    const info = describeGovernanceError(Number(contractError[1]));
     return new GovernanceSimulationError({
       code: 'SIMULATION_CONTRACT_ERROR',
       method,
-      message: `SIMULATION_CONTRACT_ERROR: the contract rejected this call with error #${contractError[1]}.`,
+      message:
+        `SIMULATION_CONTRACT_ERROR: the contract rejected this call with error #${contractError[1]}.` +
+        (info ? ` ${info.title}: ${info.message}` : ''),
       remediation:
+        info?.remediation ??
         'The governance contract refused this action under its own rules — for example voting ' +
-        'twice, or acting on a proposal whose voting window has closed. Reload and re-check ' +
-        'the proposal state.',
+          'twice, or acting on a proposal whose voting window has closed. Reload and re-check ' +
+          'the proposal state.',
       diagnostics,
     });
   }

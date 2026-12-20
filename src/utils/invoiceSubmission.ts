@@ -1,5 +1,9 @@
 import { StrKey } from '@stellar/stellar-sdk';
+import { toUnixTimestamp } from '@/utils/dates';
+import { formatExactDecimal } from '@/utils/locale-number';
 import { getTokenInputDecimals } from '@/utils/token-amount-input';
+
+export { getMinimumDueDate, toUnixTimestamp } from '@/utils/dates';
 
 export const STROOPS_PER_USDC = 1_000_000;
 export const MAX_DISCOUNT_RATE_PERCENT = 50;
@@ -42,44 +46,17 @@ export function parseAmountToUnits(value: string, decimals = 7): bigint | null {
   return whole + BigInt(paddedDecimals);
 }
 
-export function parseDiscountRateToBps(value: string): number | null {
+export function parseDiscountRateToBps(
+  value: string,
+  maxDiscountRatePercent = MAX_DISCOUNT_RATE_PERCENT
+): number | null {
   const rate = Number.parseFloat(value);
 
-  if (!Number.isFinite(rate) || rate <= 0 || rate > MAX_DISCOUNT_RATE_PERCENT) {
+  if (!Number.isFinite(rate) || rate <= 0 || rate > maxDiscountRatePercent) {
     return null;
   }
 
   return Math.round(rate * 100);
-}
-
-export function toUnixTimestamp(date: string): number | null {
-  if (!date) return null;
-
-  const [year, month, day] = date.split('-').map(Number);
-  if (!year || !month || !day) {
-    return null;
-  }
-
-  const parsed = new Date(year, month - 1, day, 0, 0, 0, 0);
-  const timestamp = Math.floor(parsed.getTime() / 1000);
-
-  if (!Number.isFinite(timestamp)) {
-    return null;
-  }
-
-  return timestamp;
-}
-
-export function getMinimumDueDate(): string {
-  const tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  tomorrow.setHours(0, 0, 0, 0);
-
-  const year = tomorrow.getFullYear();
-  const month = `${tomorrow.getMonth() + 1}`.padStart(2, '0');
-  const day = `${tomorrow.getDate()}`.padStart(2, '0');
-
-  return `${year}-${month}-${day}`;
 }
 
 export function formatAmountFromUnits(value: bigint, decimals = 7, locale = 'en-US'): string {
@@ -89,8 +66,7 @@ export function formatAmountFromUnits(value: bigint, decimals = 7, locale = 'en-
   const whole = absoluteValue / unitBase;
   const fraction = absoluteValue % unitBase;
   const formattedFraction = fraction.toString().padStart(decimals, '0').replace(/0+$/, '');
-  const formattedWhole = new Intl.NumberFormat(locale).format(Number(whole));
-  const amount = formattedFraction ? `${formattedWhole}.${formattedFraction}` : formattedWhole;
+  const amount = formatExactDecimal(whole, formattedFraction, locale);
 
   return `${negative ? '-' : ''}${amount}`;
 }
@@ -122,7 +98,10 @@ export function validateInvoiceForm(
   _decimals = 7,
   tokenSymbol = 'USDC',
   nowInSeconds = Math.floor(Date.now() / 1000),
-  maxInvoiceAmountUnits?: bigint | null
+  maxInvoiceAmountUnits?: bigint | null,
+  // #1495: governance-controlled bound from the contract's `get_config`, not
+  // a hard-coded 50%. Caller injects it so this stays pure and testable.
+  maxDiscountRatePercent = MAX_DISCOUNT_RATE_PERCENT
 ): Partial<Record<keyof InvoiceFormValues | 'wallet', string>> {
   const errors: Partial<Record<keyof InvoiceFormValues | 'wallet', string>> = {};
 
@@ -158,7 +137,9 @@ export function validateInvoiceForm(
   }
 
   const dueDate = toUnixTimestamp(values.dueDate);
-  const maxDueDateInSeconds = nowInSeconds + 365 * 24 * 60 * 60;
+  // The last selectable date is the UTC calendar day 365 days from now.
+  const maxDay = new Date((nowInSeconds + 365 * 24 * 60 * 60) * 1000).toISOString().slice(0, 10);
+  const maxDueDateInSeconds = toUnixTimestamp(maxDay)!;
   if (!values.dueDate) {
     errors.dueDate = 'Select a valid due date.';
   } else if (dueDate === null) {
@@ -169,11 +150,11 @@ export function validateInvoiceForm(
     errors.dueDate = 'Due date cannot exceed 365 days';
   }
 
-  const discountRateBps = parseDiscountRateToBps(values.discountRate);
+  const discountRateBps = parseDiscountRateToBps(values.discountRate, maxDiscountRatePercent);
   if (!values.discountRate) {
     errors.discountRate = 'Discount rate must be provided.';
   } else if (discountRateBps === null || discountRateBps < 100) {
-    errors.discountRate = `Discount rate must be between 1% and 50%`;
+    errors.discountRate = `Discount rate must be between 1% and ${maxDiscountRatePercent}%`;
   }
 
   if (!values.tokenId.trim()) {

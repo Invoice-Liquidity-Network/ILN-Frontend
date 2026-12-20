@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { Resend } from 'resend';
 import { StrKey } from '@stellar/stellar-sdk';
@@ -7,6 +8,9 @@ import PaymentReminderEmail from '@/emails/PaymentReminder';
 import { getAllInvoices, getTokenMetadata } from '@/utils/soroban';
 import { formatTokenAmount } from '@/utils/format';
 import { checkRateLimit, getClientKey } from '@/lib/rate-limit';
+import { verifySessionToken } from '@/lib/auth/verifySessionToken';
+import { generateNonce, sign } from '@/lib/reminders/unsubscribe-token';
+import { formatDueDate } from '@/utils/dates';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_EMAIL_LENGTH = 320;
@@ -14,6 +18,13 @@ const POST_RATE_LIMIT_MAX_REQUESTS = 5;
 const POST_RATE_LIMIT_WINDOW_MS = 60 * 1000;
 const GET_RATE_LIMIT_MAX_REQUESTS = 10;
 const GET_RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const MIN_CRON_SECRET_LENGTH = 32;
+
+function matchesBearer(header: string | null, secret: string): boolean {
+  const supplied = Buffer.from(header ?? '', 'utf8');
+  const expected = Buffer.from(`Bearer ${secret}`, 'utf8');
+  return supplied.length === expected.length && timingSafeEqual(supplied, expected);
+}
 
 let _resend: Resend | null = null;
 function getResend(): Resend {
@@ -57,13 +68,36 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Invalid enabled flag' }, { status: 400 });
     }
 
+    // #1396: writes need a SEP-10 session for the same account, so nobody can
+    // redirect or disable another payer's reminders.
+    const auth = verifySessionToken(req.headers.get('authorization'));
+    if (!auth.ok) {
+      return NextResponse.json(
+        { error: 'Authentication required', code: auth.code },
+        { status: 401, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
+    if (auth.account !== address.trim()) {
+      return NextResponse.json(
+        { error: 'Session does not match this address' },
+        { status: 403, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
+
     const supabase = getSupabaseAdmin();
+
+    // Rotate the unsubscribe nonce on every (re-)subscribe so that any link in
+    // a previously sent email stops working. The new nonce is written alongside
+    // the preference upsert so the two changes land atomically via the same row.
+    const freshNonce = generateNonce();
+
     const { error } = await supabase.from('reminder_preferences').upsert(
       {
         address: address.trim(),
         email,
         enabled: enabled ?? true,
         updated_at: new Date().toISOString(),
+        unsubscribe_token: freshNonce,
       },
       { onConflict: 'address' }
     );
@@ -99,9 +133,13 @@ export async function POST(req: NextRequest) {
 
 // GET: Trigger reminders (intended for cron job)
 export async function GET(req: NextRequest) {
-  // Simple auth check via secret header
-  const authHeader = req.headers.get('authorization');
-  if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
+  // Fail closed: without a real secret the expected header would be guessable.
+  const cronSecret = process.env.CRON_SECRET;
+  if (!cronSecret || cronSecret.length < MIN_CRON_SECRET_LENGTH) {
+    console.error('[reminders] CRON_SECRET is missing or shorter than 32 characters');
+    return NextResponse.json({ error: 'cron_not_configured' }, { status: 503 });
+  }
+  if (!matchesBearer(req.headers.get('authorization'), cronSecret)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
@@ -165,37 +203,37 @@ export async function GET(req: NextRequest) {
             .maybeSingle();
 
           if (!alreadySent) {
-            const token = await getTokenMetadata(inv.token || '');
-            const formattedAmount = formatTokenAmount(inv.amount, token);
-            const formattedDate = new Date(dueDate * 1000).toLocaleDateString();
+            const tokenMeta = await getTokenMetadata(inv.token || '');
+            const formattedAmount = formatTokenAmount(inv.amount, tokenMeta);
+            const formattedDate = formatDueDate(dueDate, 'en-US', { dateStyle: 'long' });
 
             const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://app.iln.finance';
             const payerLink = `${baseUrl}/payer`;
             const payNowLink = `${baseUrl}/pay/${inv.id.toString()}`;
 
-            const supabase = getSupabaseAdmin();
+            // Fetch or lazily assign an unsubscribe nonce. The sign() call will
+            // throw (and skip this email) if UNSUBSCRIBE_TOKEN_SECRET is not
+            // configured, rather than silently using a weak fallback.
             const { data: prefData } = await supabase
               .from('reminder_preferences')
               .select('unsubscribe_token')
               .eq('address', pref.address)
               .maybeSingle();
 
-            let unsubscribeToken = prefData?.unsubscribe_token;
-            if (!unsubscribeToken) {
-              const crypto = await import('crypto');
-              unsubscribeToken = crypto.randomBytes(32).toString('hex');
+            let nonce = prefData?.unsubscribe_token;
+            if (!nonce) {
+              nonce = generateNonce();
               await supabase
                 .from('reminder_preferences')
-                .update({ unsubscribe_token: unsubscribeToken })
+                .update({ unsubscribe_token: nonce })
                 .eq('address', pref.address);
             }
 
-            const tokenHash = require('crypto')
-              .createHash('sha256')
-              .update(unsubscribeToken + (process.env.UNSUBSCRIBE_TOKEN_SECRET || 'default-secret'))
-              .digest('hex');
-
-            const unsubscribeUrl = `${baseUrl}/api/reminders/unsubscribe?address=${pref.address}&token=${tokenHash}`;
+            // sign() throws on misconfigured secret — let the error bubble to
+            // the outer catch so the cron responds 500 rather than sending an
+            // email with a non-functional unsubscribe link.
+            const tokenHash = sign(pref.address, nonce);
+            const unsubscribeUrl = `${baseUrl}/api/reminders/unsubscribe?address=${encodeURIComponent(pref.address)}&token=${tokenHash}`;
 
             const { error: sendError } = await getResend().emails.send({
               from: 'ILN Reminders <reminders@iln.finance>',
@@ -204,18 +242,22 @@ export async function GET(req: NextRequest) {
               react: PaymentReminderEmail({
                 invoiceId: inv.id.toString(),
                 amount: formattedAmount,
-                token: token.symbol,
+                token: tokenMeta.symbol,
                 dueDate: formattedDate,
                 payerLink,
                 payNowLink,
               }),
               headers: {
+                // RFC 2369 mailto/https unsubscribe link.
                 'List-Unsubscribe': `<${unsubscribeUrl}>`,
+                // RFC 8058 one-click POST — allows compliant mail clients to
+                // unsubscribe with a single click without opening a browser.
+                'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
               },
             });
 
             if (sendError) {
-              console.error(`Resend error for invoice ${inv.id}:`, sendError);
+              console.error(`[reminders] Resend error for invoice ${inv.id}:`, sendError);
             } else {
               // Mark as sent in DB
               await supabase.from('sent_reminders').insert({
@@ -237,7 +279,7 @@ export async function GET(req: NextRequest) {
       details: sentResults,
     });
   } catch (error) {
-    console.error('Error sending reminders:', error);
+    console.error('[reminders] Error sending reminders:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

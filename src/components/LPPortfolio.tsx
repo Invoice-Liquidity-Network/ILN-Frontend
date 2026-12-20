@@ -1,24 +1,20 @@
 'use client';
 
 import { useState, useMemo } from 'react';
-import {
-  formatAddress,
-  formatDate,
-  formatTokenAmount,
-  formatUSDC,
-  calculateYield,
-} from '@/utils/format';
+import { formatAddress, formatDate, formatUSDC, calculateYield } from '@/utils/format';
 import type { Invoice } from '@/utils/soroban';
 import type { ApprovedToken } from '@/hooks/useApprovedTokens';
 import type { TokenBalanceMap } from '@/hooks/useBalances';
-import { calculateCapitalBreakdown } from '@/utils/lp-capital-accounting';
 import { calculatePerTokenMetrics } from '@/utils/per-token-yield';
 import InvoiceTable, { ColumnDefinition } from './InvoiceTable';
-import DataSourceCaption from './DataSourceCaption';
+import FundingAllocation from './FundingAllocation';
 
 import LPTokenMetricsCards from './LPTokenMetricsCards';
 import LPPortfolioAllocationChart from './LPPortfolioAllocationChart';
 import WeeklyYieldChart from './WeeklyYieldChart';
+import { formatDueDate } from '@/utils/dates';
+import { useSettlementTimes } from '@/hooks/useSettlementTimes';
+import { useTokenPrices } from '@/hooks/useTokenPrice';
 
 interface PayerExposure {
   payer: string;
@@ -42,6 +38,8 @@ interface LPPortfolioProps {
   walletBalances?: TokenBalanceMap;
   /** Explicit wallet-balance read state; defaults to `not-connected`. */
   walletBalanceStatus?: 'not-connected' | 'loading' | 'unavailable' | 'verified';
+  /** Connected LP, highlighted in the funding allocation. */
+  walletAddress?: string | null;
 }
 
 export default function LPPortfolio({
@@ -55,17 +53,17 @@ export default function LPPortfolio({
   defaultToken = null,
   onTransfer,
   isEnrolledInInsurance,
-  walletBalances,
-  walletBalanceStatus = 'not-connected',
+  walletAddress,
 }: LPPortfolioProps) {
+  // One allocation is read at a time, on demand, instead of one RPC call per row.
+  const [allocationFor, setAllocationFor] = useState<Invoice | null>(null);
   const [showUSDEquivalent, setShowUSDEquivalent] = useState(false);
   const now = Date.now();
 
   // Calculate per-token metrics
-  const perTokenMetrics = useMemo(
-    () => calculatePerTokenMetrics(invoices, tokenMap, defaultToken),
-    [invoices, tokenMap, defaultToken]
-  );
+  const settledAt = useSettlementTimes(invoices);
+  const perTokenMetrics = calculatePerTokenMetrics(invoices, tokenMap, defaultToken, settledAt);
+  const { prices, updatedAt } = useTokenPrices(perTokenMetrics.map((m) => m.token.symbol));
 
   // Calculate payer concentration metrics
   const payerExposures = useMemo((): PayerExposure[] => {
@@ -73,7 +71,11 @@ export default function LPPortfolio({
     let totalFunded = 0n;
 
     invoices.forEach((invoice) => {
-      if (invoice.status === 'Funded' || invoice.status === 'Paid' || invoice.status === 'Disputed') {
+      if (
+        invoice.status === 'Funded' ||
+        invoice.status === 'Paid' ||
+        invoice.status === 'Disputed'
+      ) {
         totalFunded += invoice.amount;
         const existing = payerMap.get(invoice.payer) || { totalFunded: 0n, invoiceCount: 0 };
         payerMap.set(invoice.payer, {
@@ -129,7 +131,7 @@ export default function LPPortfolio({
       id: 'due_date',
       label: 'Due Date',
       sortable: true,
-      renderCell: (inv) => <span>{formatDate(inv.due_date)}</span>,
+      renderCell: (inv) => <span>{formatDueDate(inv.due_date)}</span>,
     },
     {
       id: 'status',
@@ -170,10 +172,17 @@ export default function LPPortfolio({
         const isClaiming = claimingInvoiceId === inv.id.toString();
         const isClaimingInsurance = claimingInsuranceId === inv.id.toString();
 
-        if (!isClaimEligible && !onTransfer) return null;
-
         return (
           <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setAllocationFor(allocationFor?.id === inv.id ? null : inv)}
+              aria-expanded={allocationFor?.id === inv.id}
+              aria-label={`Funders of invoice #${inv.id}`}
+              className="rounded-lg border border-outline-variant px-3 py-2 text-xs font-bold text-on-surface transition-colors hover:bg-surface-dim"
+            >
+              Funders
+            </button>
             {isClaimEligible && (
               <>
                 <button
@@ -283,13 +292,17 @@ export default function LPPortfolio({
       {perTokenMetrics.length > 0 && (
         <LPTokenMetricsCards
           metrics={perTokenMetrics}
+          prices={prices}
+          pricesUpdatedAt={updatedAt}
           showUSDEquivalent={showUSDEquivalent}
           onToggleUSD={() => setShowUSDEquivalent(!showUSDEquivalent)}
         />
       )}
 
       {/* Portfolio Allocation Donut */}
-      {perTokenMetrics.length > 0 && <LPPortfolioAllocationChart metrics={perTokenMetrics} />}
+      {perTokenMetrics.length > 0 && (
+        <LPPortfolioAllocationChart metrics={perTokenMetrics} prices={prices} />
+      )}
 
       {/* Weekly Yield Chart */}
       {perTokenMetrics.length > 0 && (
@@ -319,6 +332,18 @@ export default function LPPortfolio({
         }
         keyExtractor={(inv) => inv.id.toString()}
       />
+
+      {allocationFor && (
+        <FundingAllocation
+          invoiceId={allocationFor.id}
+          walletAddress={walletAddress}
+          token={
+            tokenMap.get(allocationFor.token ?? '') ??
+            defaultToken ?? { symbol: 'USDC', decimals: 6 }
+          }
+          refreshKey={allocationFor.funder}
+        />
+      )}
     </div>
   );
 }
