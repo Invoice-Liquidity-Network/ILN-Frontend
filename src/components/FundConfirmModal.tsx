@@ -146,6 +146,7 @@ export default function FundConfirmModal({
       },
       {
         expectedAction: 'approve',
+        idempotencyKey: `approve:${invoice.id.toString()}:${address}`,
         invoiceToken: selectedToken ?? selectedInvoiceToken ?? undefined,
         title: t('moneyFlows.fund.approvingTitle', {
           symbol: selectedToken?.symbol || t('moneyFlows.common.token'),
