@@ -45,6 +45,7 @@ export default function DisputeInvoiceModal({
       const tx = await disputeInvoice(address, invoice.id, reasonHash);
       const txHash = await execute(tx, {
         expectedAction: 'dispute_invoice',
+        idempotencyKey: `dispute_invoice:${address}:${invoice.id.toString()}`,
         title: t('moneyFlows.dispute.action'),
       });
       if (txHash) {

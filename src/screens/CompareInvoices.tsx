@@ -127,6 +127,8 @@ export default function CompareInvoicesScreen() {
         return submitSignedTransaction({ tx, signTx });
       },
       {
+        expectedAction: 'fund_invoice',
+        idempotencyKey: `fund_invoice:${address}:${invoice.id.toString()}`,
         title: 'Funding Invoice...',
         pendingMessage: 'Waiting for wallet signature...',
         successTitle: 'Funded Successfully',

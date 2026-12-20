@@ -83,6 +83,7 @@ export default function CancelInvoiceButton({
       const { tx } = await cancelInvoice(walletAddress, invoice.id);
       const txHash = await execute(tx, {
         expectedAction: 'cancel_invoice',
+        idempotencyKey: `cancel_invoice:${walletAddress}:${invoice.id.toString()}`,
         title: 'Cancel invoice',
       });
 

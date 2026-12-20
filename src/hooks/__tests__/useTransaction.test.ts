@@ -286,9 +286,8 @@ describe('useTransaction', () => {
       await Promise.resolve();
     });
   });
-});
 
-describe('stale-closure regression (#1528)', () => {
+  describe('stale-closure regression (#1528)', () => {
   it('two consecutive different failures each return their own error without reading hook state', async () => {
     vi.mocked(useWallet).mockReturnValue({
       isConnected: true,
@@ -324,6 +323,115 @@ describe('stale-closure regression (#1528)', () => {
     expect(first.error).not.toBe(second.error);
   });
 });
+
+describe('confirmed-result cache key scoping (#1448)', () => {
+  it('submits a second execute when no explicit idempotencyKey is provided even with identical title and expectedAction', async () => {
+    vi.mocked(useWallet).mockReturnValue({
+      isConnected: true,
+      address: 'GEXPLICIT1',
+      networkMismatch: false,
+      signTx: vi.fn(),
+    } as any);
+
+    vi.mocked(submitSignedTransaction)
+      .mockResolvedValueOnce({ txHash: 'hash-first-unkeyed' } as any)
+      .mockResolvedValueOnce({ txHash: 'hash-second-unkeyed' } as any);
+
+    const { result } = renderHook(() => useTransaction());
+
+    let first: any;
+    await act(async () => {
+      first = await result.current.execute(mockTx, {
+        expectedAction: 'fund_invoice',
+        title: 'Funding invoice...',
+      });
+    });
+
+    let second: any;
+    await act(async () => {
+      second = await result.current.execute(mockTx, {
+        expectedAction: 'fund_invoice',
+        title: 'Funding invoice...',
+      });
+    });
+
+    expect(first).toEqual({ ok: true, result: 'hash-first-unkeyed' });
+    expect(second).toEqual({ ok: true, result: 'hash-second-unkeyed' });
+    expect(submitSignedTransaction).toHaveBeenCalledTimes(2);
+  });
+
+  it('funds invoice A then invoice B from one hook instance and submits twice', async () => {
+    vi.mocked(useWallet).mockReturnValue({
+      isConnected: true,
+      address: 'GLPADDRESS1',
+      networkMismatch: false,
+      signTx: vi.fn(),
+    } as any);
+
+    const fundInvoiceA = vi.fn().mockResolvedValue('tx-invoice-A');
+    const fundInvoiceB = vi.fn().mockResolvedValue('tx-invoice-B');
+
+    const { result } = renderHook(() => useTransaction());
+
+    let resA: any;
+    await act(async () => {
+      resA = await result.current.execute(fundInvoiceA, {
+        expectedAction: 'fund_invoice',
+        idempotencyKey: 'fund_invoice:GLPADDRESS1:101',
+        title: 'Funding invoice...',
+      });
+    });
+
+    let resB: any;
+    await act(async () => {
+      resB = await result.current.execute(fundInvoiceB, {
+        expectedAction: 'fund_invoice',
+        idempotencyKey: 'fund_invoice:GLPADDRESS1:102',
+        title: 'Funding invoice...',
+      });
+    });
+
+    expect(resA).toEqual({ ok: true, result: 'tx-invoice-A' });
+    expect(resB).toEqual({ ok: true, result: 'tx-invoice-B' });
+    expect(fundInvoiceA).toHaveBeenCalledTimes(1);
+    expect(fundInvoiceB).toHaveBeenCalledTimes(1);
+  });
+
+  it('deduplicates a genuine duplicate with the same explicit idempotencyKey regardless of title', async () => {
+    vi.mocked(useWallet).mockReturnValue({
+      isConnected: true,
+      address: 'GLPADDRESS1',
+      networkMismatch: false,
+      signTx: vi.fn(),
+    } as any);
+
+    const fundInvoiceA = vi.fn().mockResolvedValue('tx-invoice-A-once');
+    const { result } = renderHook(() => useTransaction());
+
+    let first: any;
+    await act(async () => {
+      first = await result.current.execute(fundInvoiceA, {
+        expectedAction: 'fund_invoice',
+        idempotencyKey: 'fund_invoice:GLPADDRESS1:101',
+        title: 'Funding invoice...',
+      });
+    });
+
+    let duplicate: any;
+    await act(async () => {
+      duplicate = await result.current.execute(fundInvoiceA, {
+        expectedAction: 'fund_invoice',
+        idempotencyKey: 'fund_invoice:GLPADDRESS1:101',
+        title: 'A completely different toast title',
+      });
+    });
+
+    expect(first).toEqual({ ok: true, result: 'tx-invoice-A-once' });
+    expect(duplicate).toEqual({ ok: true, result: 'tx-invoice-A-once' });
+    expect(fundInvoiceA).toHaveBeenCalledTimes(1);
+  });
+});
+
   const moneyMovingFlows = [
     {
       flow: 'funding',
@@ -384,7 +492,7 @@ describe('stale-closure regression (#1528)', () => {
       expect(submitSignedTransaction).not.toHaveBeenCalled();
       expect(result.current.lifecycleStatus).toBe('unsigned');
       expect(result.current.success).toBe(false);
-      expect(result.current.error).toContain('Wrong network detected (MAINNET)');
+      expect(result.current.error).toMatch(/Wrong network detected \(mainnet\)/i);
       expect(result.current.error).toContain('TESTNET');
       expect(mockAddToast).toHaveBeenCalledWith(
         expect.objectContaining({

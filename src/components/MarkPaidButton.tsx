@@ -62,6 +62,7 @@ export default function MarkPaidButton({
       const tx = await markPaid(walletAddress, invoice.id, invoice.amount);
       const txHash = await execute(tx, {
         expectedAction: 'mark_paid',
+        idempotencyKey: `mark_paid:${walletAddress}:${invoice.id.toString()}`,
         invoiceToken,
         title: t('moneyFlows.markPaid.action'),
       });

@@ -153,10 +153,10 @@ export default function LPTransferModal({ invoice, onClose, onSuccess }: LPTrans
 
     try {
       const tx = await buildTransferLPPositionTx(address!, invoice.id, recipient.trim());
-      const txResult = await execute(
-        tx,
-        `Transfer ${formatTokenAmount(invoice.amount, selectedToken)} LP position #${invoice.id}`
-      );
+      const txResult = await execute(tx, {
+        idempotencyKey: `transfer_lp_position:${address!}:${invoice.id.toString()}:${recipient.trim()}`,
+        title: `Transfer ${formatTokenAmount(invoice.amount, selectedToken)} LP position #${invoice.id}`,
+      });
       if (txResult.ok) {
         onSuccess(invoice, recipient.trim());
       }

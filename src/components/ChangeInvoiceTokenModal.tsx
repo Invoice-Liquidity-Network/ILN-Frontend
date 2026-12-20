@@ -35,7 +35,10 @@ export default function ChangeInvoiceTokenModal({
     try {
       const { convertInvoiceToken } = await import('@/utils/soroban');
       const tx = await convertInvoiceToken(address, invoice.id, selectedToken);
-      const txHash = await execute(tx, 'Convert invoice token');
+      const txHash = await execute(tx, {
+        idempotencyKey: `convert_invoice_token:${address}:${invoice.id.toString()}:${selectedToken}`,
+        title: 'Convert invoice token',
+      });
       if (txHash) {
         onSuccess(selectedToken);
         onClose();

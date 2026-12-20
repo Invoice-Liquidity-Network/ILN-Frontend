@@ -85,6 +85,8 @@ export default function BulkActionBar({
           return submitSignedTransaction({ tx, signTx });
         },
         {
+          expectedAction: 'cancel_invoice',
+          idempotencyKey: `cancel_invoice:${address}:${invoice.id.toString()}`,
           title: `Cancelling invoice #${invoice.id.toString()}...`,
           pendingMessage: 'Waiting for wallet signature...',
           successTitle: 'Invoice cancelled',

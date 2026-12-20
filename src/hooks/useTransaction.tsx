@@ -294,27 +294,27 @@ export function useTransaction(): UseTransactionResult {
       const successMessage = resolvedOptions.successMessage ?? 'Your transaction was confirmed.';
 
       inFlightRef.current = true;
-      // Transaction retry idempotency (#1146): deduplicate concurrent or recent duplicate operations
-      const opKey =
-        resolvedOptions.idempotencyKey ||
-        (resolvedOptions.expectedAction
-          ? `${resolvedOptions.expectedAction}:${resolvedOptions.title || ''}`
-          : resolvedOptions.title || 'generic-operation');
+      // Transaction retry idempotency (#1146, #1448): only deduplicate against
+      // the confirmed-result cache when the caller supplies an explicit
+      // idempotencyKey. Never derive cache keys from toast titles or actions.
+      const opKey = resolvedOptions.idempotencyKey?.trim() || undefined;
 
-      // If identical operation is already in flight, prevent duplicate signing/submission
-      if (inFlightKeysRef.current.has(opKey)) {
-        inFlightRef.current = false;
-        return { ok: false, error: 'Duplicate operation already in flight', kind: 'contract' };
+      if (opKey) {
+        // If identical operation is already in flight, prevent duplicate signing/submission
+        if (inFlightKeysRef.current.has(opKey)) {
+          inFlightRef.current = false;
+          return { ok: false, error: 'Duplicate operation already in flight', kind: 'contract' };
+        }
+
+        // If already confirmed within 5 minutes, return confirmed result idempotently
+        const cached = confirmedOperationsRef.current.get(opKey);
+        if (cached && Date.now() - cached.timestamp < 5 * 60 * 1000) {
+          inFlightRef.current = false;
+          return { ok: true, result: cached.result as T };
+        }
+
+        inFlightKeysRef.current.add(opKey);
       }
-
-      // If already confirmed within 5 minutes, return confirmed result idempotently
-      const cached = confirmedOperationsRef.current.get(opKey);
-      if (cached && Date.now() - cached.timestamp < 5 * 60 * 1000) {
-        inFlightRef.current = false;
-        return { ok: true, result: cached.result as T };
-      }
-
-      inFlightKeysRef.current.add(opKey);
       setLoading(true);
       setError(null);
       setSuccess(false);
@@ -346,7 +346,9 @@ export function useTransaction(): UseTransactionResult {
         // confirmed must never re-submit (#1142).
         if (!canRetryLifecycleStatus(lifecycleRef.current)) return;
         // Clear in-flight lock for idempotency key to allow clean retry (#1146)
-        inFlightKeysRef.current.delete(opKey);
+        if (opKey) {
+          inFlightKeysRef.current.delete(opKey);
+        }
         if (executeRef.current) {
           await executeRef.current(txOrOperation, options);
         }
@@ -368,11 +370,13 @@ export function useTransaction(): UseTransactionResult {
         const result = await operation(signTxForOperation);
         if (typeof result === 'string') setTxHash(result);
 
-        // Record confirmed result in idempotency cache
-        confirmedOperationsRef.current.set(opKey, {
-          result,
-          timestamp: Date.now(),
-        });
+        // Record confirmed result in idempotency cache only when explicitly keyed (#1448)
+        if (opKey) {
+          confirmedOperationsRef.current.set(opKey, {
+            result,
+            timestamp: Date.now(),
+          });
+        }
 
         // Surface transaction explorer links from confirmed IDs (#1148)
         let txHash: string | undefined;
@@ -556,7 +560,9 @@ export function useTransaction(): UseTransactionResult {
         return { ok: false, error: formattedErr.userFriendlyMessage, kind: 'contract' };
       } finally {
         inFlightRef.current = false;
-        inFlightKeysRef.current.delete(opKey);
+        if (opKey) {
+          inFlightKeysRef.current.delete(opKey);
+        }
         setLoading(false);
         setIsSigning(false);
       }

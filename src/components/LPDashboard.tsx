@@ -240,6 +240,7 @@ export default function LPDashboard() {
         return submitSignedTransaction({ tx, signTx });
       },
       {
+        idempotencyKey: `claim_insurance:${address}:${invoice.id.toString()}`,
         title: `Filing insurance claim for #${invoice.id.toString()}...`,
         pendingMessage: 'Waiting for wallet signature...',
         successTitle: 'Claim Filed',
