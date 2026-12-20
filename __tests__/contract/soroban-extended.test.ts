@@ -124,8 +124,6 @@ import {
   listInvoicesBySubmitter,
   listInvoicesByPayer,
   listInvoicesByLp,
-  getTopFreelancers,
-  getTopLPs,
   submitInvoice,
   adminApproveToken,
   adminRemoveToken,
@@ -868,118 +866,6 @@ describe('soroban – listInvoicesByLp exception path', () => {
   });
 });
 
-// ── getTopFreelancers ────────────────────────────────────────────────────────
-
-describe('soroban – getTopFreelancers', () => {
-  it('returns array of top freelancers on success', async () => {
-    setupSuccess([
-      {
-        address: ADDR,
-        score: 95,
-        invoices_submitted: 20,
-        invoices_funded: 18,
-        total_earned: 5000n,
-      },
-    ]);
-    (scValToNative as any).mockReturnValue([
-      {
-        address: ADDR,
-        score: 95,
-        invoices_submitted: 20,
-        invoices_funded: 18,
-        total_earned: 5000n,
-      },
-    ]);
-    const freelancers = await getTopFreelancers(10);
-    expect(freelancers).toHaveLength(1);
-    expect(freelancers[0]).toMatchObject({
-      address: ADDR,
-      score: 95,
-      invoices_submitted: 20,
-      invoices_funded: 18,
-      total_earned: 5000n,
-    });
-  });
-
-  it('returns empty on failed simulation', async () => {
-    setupSuccess();
-    (rpc.Api.isSimulationSuccess as any).mockReturnValue(false);
-    mockServer.simulateTransaction.mockResolvedValue({ error: 'fail' });
-    const freelancers = await getTopFreelancers();
-    expect(freelancers).toEqual([]);
-  });
-
-  it('returns empty on non-array result', async () => {
-    setupSuccess('not-array');
-    (scValToNative as any).mockReturnValue('not-array');
-    const freelancers = await getTopFreelancers();
-    expect(freelancers).toEqual([]);
-  });
-
-  it('returns empty and logs on exception', async () => {
-    setupSuccess();
-    mockServer.simulateTransaction.mockRejectedValue(new Error('network'));
-    const freelancers = await getTopFreelancers();
-    expect(freelancers).toEqual([]);
-  });
-});
-
-// ── getTopLPs ─────────────────────────────────────────────────────────────────
-
-describe('soroban – getTopLPs', () => {
-  it('returns array of top LPs on success', async () => {
-    setupSuccess([
-      {
-        address: ADDR,
-        liquidity_provided: 100000n,
-        fees_earned: 250n,
-        total_funded: 12,
-        score: 80,
-      },
-    ]);
-    (scValToNative as any).mockReturnValue([
-      {
-        address: ADDR,
-        liquidity_provided: 100000n,
-        fees_earned: 250n,
-        total_funded: 12,
-        score: 80,
-      },
-    ]);
-    const lps = await getTopLPs(10);
-    expect(lps).toHaveLength(1);
-    expect(lps[0]).toMatchObject({
-      address: ADDR,
-      liquidity_provided: 100000n,
-      fees_earned: 250n,
-      total_funded: 12,
-      score: 80,
-    });
-  });
-
-  it('returns empty on failed simulation', async () => {
-    setupSuccess();
-    (rpc.Api.isSimulationSuccess as any).mockReturnValue(false);
-    mockServer.simulateTransaction.mockResolvedValue({ error: 'fail' });
-    const lps = await getTopLPs();
-    expect(lps).toEqual([]);
-  });
-
-  it('returns empty on non-array result', async () => {
-    setupSuccess('not-array');
-    (scValToNative as any).mockReturnValue('not-array');
-    const lps = await getTopLPs();
-    expect(lps).toEqual([]);
-  });
-
-  it('returns empty and logs on exception', async () => {
-    setupSuccess();
-    mockServer.simulateTransaction.mockRejectedValue(new Error('network'));
-    const lps = await getTopLPs();
-    expect(lps).toEqual([]);
-  });
-});
-
 // ── submitInvoice — plain (non-object) retval branch ───────────────────────────
 
 describe('soroban – submitInvoice plain numeric retval', () => {
@@ -1543,7 +1429,7 @@ describe('soroban – getPayerScoresBatch rejected settlement', () => {
   });
 });
 
-// ── getTopPayers / getTopFreelancers / getTopLPs — alias/default chains ────────
+// ── getTopPayers — alias/default chains ────────────────────────────────────────
 
 describe('soroban – getTopPayers alias/default fallbacks', () => {
   it('falls back through address/payer/account and paid/defaulted/volume aliases', async () => {
@@ -1577,70 +1463,6 @@ describe('soroban – getTopPayers alias/default fallbacks', () => {
       total_volume: 0n,
     });
     expect(payers[2].address).toBe('');
-  });
-});
-
-describe('soroban – getTopFreelancers alias/default fallbacks', () => {
-  it('falls back through address/freelancer/account and submitted/funded/earned aliases', async () => {
-    setupSuccess();
-    (rpc.Api.isSimulationSuccess as any).mockReturnValue(true);
-    mockServer.simulateTransaction.mockResolvedValue({ result: { retval: {} } });
-
-    const entries = [
-      { freelancer: 'FFREELANCER1', submitted: 4, funded: 3, earned: 900n },
-      { account: 'AACCOUNT2' },
-      {},
-    ];
-    (scValToNative as any).mockReturnValue(entries);
-
-    const freelancers = await getTopFreelancers(10);
-    expect(freelancers).toHaveLength(3);
-    expect(freelancers[0]).toMatchObject({
-      address: 'FFREELANCER1',
-      score: 0,
-      invoices_submitted: 4,
-      invoices_funded: 3,
-      total_earned: 900n,
-    });
-    expect(freelancers[1]).toMatchObject({
-      address: 'AACCOUNT2',
-      invoices_submitted: 0,
-      invoices_funded: 0,
-      total_earned: 0n,
-    });
-    expect(freelancers[2].address).toBe('');
-  });
-});
-
-describe('soroban – getTopLPs alias/default fallbacks', () => {
-  it('falls back through address/lp/account and liquidity/fees/funded aliases', async () => {
-    setupSuccess();
-    (rpc.Api.isSimulationSuccess as any).mockReturnValue(true);
-    mockServer.simulateTransaction.mockResolvedValue({ result: { retval: {} } });
-
-    const entries = [
-      { lp: 'LLP1', liquidity: 500n, fees: 10n, funded_count: 6 },
-      { account: 'AACCOUNT2' },
-      {},
-    ];
-    (scValToNative as any).mockReturnValue(entries);
-
-    const lps = await getTopLPs(10);
-    expect(lps).toHaveLength(3);
-    expect(lps[0]).toMatchObject({
-      address: 'LLP1',
-      liquidity_provided: 500n,
-      fees_earned: 10n,
-      total_funded: 6,
-      score: 0,
-    });
-    expect(lps[1]).toMatchObject({
-      address: 'AACCOUNT2',
-      liquidity_provided: 0n,
-      fees_earned: 0n,
-      total_funded: 0,
-    });
-    expect(lps[2].address).toBe('');
   });
 });
 

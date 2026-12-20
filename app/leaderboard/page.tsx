@@ -3,23 +3,28 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useWallet } from '@/context/WalletContext';
+import IndexerUnavailableNotice from '@/components/IndexerUnavailableNotice';
+import { type LeaderboardPeriod, useLeaderboard } from '@/hooks/queries/useLeaderboard';
 import { formatAddress, formatUSDC } from '@/utils/format';
-import {
-  getTopPayers,
-  getTopFreelancers,
-  getTopLPs,
-  TopPayer,
-  TopFreelancer,
-  TopLP,
-  LeaderboardTab,
-} from '@/utils/soroban';
+import type { TopPayer, TopFreelancer, TopLP, LeaderboardTab } from '@/utils/soroban';
 import { resolveFederatedAddress } from '@/utils/federation';
 import { getExplorerAccountUrl } from '@/utils/explorer';
 import { NETWORK_NAME } from '@/constants';
 
-const DEFAULT_LEADERBOARD_LIMIT = 50;
-const REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 const ITEMS_PER_PAGE = 20;
+
+const PERIOD_OPTIONS: Array<{ value: LeaderboardPeriod; label: string }> = [
+  { value: '7d', label: '7D' },
+  { value: '30d', label: '30D' },
+  { value: '90d', label: '90D' },
+  { value: 'all', label: 'All Time' },
+];
+
+const TAB_DATA_SOURCE_LABEL: Record<LeaderboardTab, string> = {
+  payers: 'The payers leaderboard',
+  freelancers: 'The freelancers leaderboard',
+  lps: 'The LP leaderboard',
+};
 
 function getStellarExpertProfileUrl(address: string) {
   return getExplorerAccountUrl(address, NETWORK_NAME);
@@ -32,17 +37,24 @@ function getDisplayAddress(name: string, address: string) {
 export default function LeaderboardPage() {
   const { address: connectedAddress } = useWallet();
   const [activeTab, setActiveTab] = useState<LeaderboardTab>('payers');
-  const [payers, setPayers] = useState<TopPayer[]>([]);
-  const [freelancers, setFreelancers] = useState<TopFreelancer[]>([]);
-  const [lps, setLps] = useState<TopLP[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [period, setPeriod] = useState<LeaderboardPeriod>('all');
   const [copied, setCopied] = useState(false);
   const [federatedNames, setFederatedNames] = useState<Record<string, string>>({});
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
-  const [previousRanks, setPreviousRanks] = useState<Record<string, number>>({});
   const currentUrl = useRef<string>('');
+
+  const {
+    payers,
+    freelancers,
+    lps,
+    loading,
+    unavailable,
+    errorStatus,
+    errorDetail,
+    previousRanks,
+    retry,
+  } = useLeaderboard(activeTab, period);
 
   const highlightAddress = useMemo(() => connectedAddress?.toLowerCase() ?? '', [connectedAddress]);
 
@@ -72,46 +84,6 @@ export default function LeaderboardPage() {
       currentUrl.current = window.location.href;
     }
   }, []);
-
-  const loadLeaderboard = async () => {
-    setLoading(true);
-    setError(null);
-
-    try {
-      const [topPayers, topFreelancers, topLPs] = await Promise.all([
-        getTopPayers(DEFAULT_LEADERBOARD_LIMIT),
-        getTopFreelancers(DEFAULT_LEADERBOARD_LIMIT),
-        getTopLPs(DEFAULT_LEADERBOARD_LIMIT),
-      ]);
-
-      setPreviousRanks((_prev) => {
-        const newRanks: Record<string, number> = {};
-        topPayers.forEach((p, i) => (newRanks[`payer-${p.address}`] = i + 1));
-        topFreelancers.forEach((f, i) => (newRanks[`freelancer-${f.address}`] = i + 1));
-        topLPs.forEach((l, i) => (newRanks[`lp-${l.address}`] = i + 1));
-        return newRanks;
-      });
-
-      setPayers(topPayers);
-      setFreelancers(topFreelancers);
-      setLps(topLPs);
-    } catch (err) {
-      setError('Unable to load leaderboard data.');
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    loadLeaderboard();
-    const intervalId = window.setInterval(loadLeaderboard, REFRESH_INTERVAL_MS);
-    return () => window.clearInterval(intervalId);
-  }, []);
-
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [activeTab, searchQuery]);
 
   useEffect(() => {
     let active = true;
@@ -147,6 +119,21 @@ export default function LeaderboardPage() {
       active = false;
     };
   }, [payers, freelancers, lps, federatedNames]);
+
+  const handleTabChange = (tab: LeaderboardTab) => {
+    setActiveTab(tab);
+    setCurrentPage(1);
+  };
+
+  const handlePeriodChange = (nextPeriod: LeaderboardPeriod) => {
+    setPeriod(nextPeriod);
+    setCurrentPage(1);
+  };
+
+  const handleSearchChange = (value: string) => {
+    setSearchQuery(value);
+    setCurrentPage(1);
+  };
 
   const handleShare = async () => {
     if (!navigator.clipboard) return;
@@ -328,68 +315,97 @@ export default function LeaderboardPage() {
         </button>
       </div>
 
-      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex gap-2">
-          {(['payers', 'freelancers', 'lps'] as LeaderboardTab[]).map((tab) => (
-            <button
-              key={tab}
-              onClick={() => setActiveTab(tab)}
-              className={`px-4 py-2 rounded-lg text-sm font-semibold transition-colors ${
-                activeTab === tab
-                  ? 'bg-primary text-white'
-                  : 'bg-surface-container text-on-surface-variant hover:bg-surface-container-high'
-              }`}
-            >
-              {tab === 'payers' ? 'Payers' : tab === 'freelancers' ? 'Freelancers' : 'LPs'}
-            </button>
-          ))}
+      <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="flex gap-2" role="tablist" aria-label="Leaderboard category">
+            {(['payers', 'freelancers', 'lps'] as LeaderboardTab[]).map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === tab}
+                onClick={() => handleTabChange(tab)}
+                className={`px-4 py-2 rounded-lg text-sm font-semibold transition-colors ${
+                  activeTab === tab
+                    ? 'bg-primary text-white'
+                    : 'bg-surface-container text-on-surface-variant hover:bg-surface-container-high'
+                }`}
+              >
+                {tab === 'payers' ? 'Payers' : tab === 'freelancers' ? 'Freelancers' : 'LPs'}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex gap-1.5" role="group" aria-label="Leaderboard period">
+            {PERIOD_OPTIONS.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                aria-pressed={period === option.value}
+                onClick={() => handlePeriodChange(option.value)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                  period === option.value
+                    ? 'bg-primary/15 text-primary border border-primary/40'
+                    : 'bg-surface-container text-on-surface-variant hover:bg-surface-container-high'
+                }`}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         <input
           type="search"
+          aria-label="Search by address"
           placeholder="Search by address..."
           value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          className="rounded-xl border border-outline-variant/30 bg-surface-container-low px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 w-full sm:w-64"
+          onChange={(e) => handleSearchChange(e.target.value)}
+          className="rounded-xl border border-outline-variant/30 bg-surface-container-low px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 w-full lg:w-64"
         />
       </div>
 
-      <div className="overflow-x-auto rounded-3xl border border-outline-variant/40 bg-surface-container-lowest p-1">
-        <table className="min-w-full border-collapse text-left text-sm">
-          <thead>
-            <tr className="bg-surface dark:bg-surface-container-highest text-on-surface-variant text-xs uppercase tracking-[0.16em]">
-              {renderTableHeaders()}
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr>
-                <td colSpan={7} className="px-5 py-8 text-center text-on-surface-variant">
-                  Loading leaderboard…
-                </td>
+      {!loading && unavailable ? (
+        <IndexerUnavailableNotice
+          dataSource={TAB_DATA_SOURCE_LABEL[activeTab]}
+          status={errorStatus}
+          detail={errorDetail}
+          onRetry={retry}
+          retrying={loading}
+        />
+      ) : (
+        <div className="overflow-x-auto rounded-3xl border border-outline-variant/40 bg-surface-container-lowest p-1">
+          <table className="min-w-full border-collapse text-left text-sm">
+            <thead>
+              <tr className="bg-surface dark:bg-surface-container-highest text-on-surface-variant text-xs uppercase tracking-[0.16em]">
+                {renderTableHeaders()}
               </tr>
-            ) : error ? (
-              <tr>
-                <td colSpan={7} className="px-5 py-8 text-center text-error">
-                  {error}
-                </td>
-              </tr>
-            ) : paginatedData.length === 0 ? (
-              <tr>
-                <td colSpan={7} className="px-5 py-8 text-center text-on-surface-variant">
-                  {searchQuery ? 'No results found.' : `No ${activeTab} found.`}
-                </td>
-              </tr>
-            ) : (
-              paginatedData.map((item, index) => renderTableRow(item, index))
-            )}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr>
+                  <td colSpan={7} className="px-5 py-8 text-center text-on-surface-variant">
+                    Loading leaderboard…
+                  </td>
+                </tr>
+              ) : paginatedData.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="px-5 py-8 text-center text-on-surface-variant">
+                    {searchQuery ? 'No results found.' : `No ${activeTab} found.`}
+                  </td>
+                </tr>
+              ) : (
+                paginatedData.map((item, index) => renderTableRow(item, index))
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
 
-      {totalPages > 1 && (
+      {!unavailable && totalPages > 1 && (
         <div className="mt-6 flex items-center justify-center gap-2">
           <button
+            type="button"
             onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
             disabled={currentPage === 1}
             className="px-4 py-2 rounded-lg border border-outline-variant/30 bg-surface-container-low text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed hover:bg-surface-container-high"
@@ -400,6 +416,7 @@ export default function LeaderboardPage() {
             Page {currentPage} of {totalPages}
           </span>
           <button
+            type="button"
             onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
             disabled={currentPage === totalPages}
             className="px-4 py-2 rounded-lg border border-outline-variant/30 bg-surface-container-low text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed hover:bg-surface-container-high"

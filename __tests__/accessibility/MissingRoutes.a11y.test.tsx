@@ -75,11 +75,6 @@ describe('Accessibility — Uncovered routes', () => {
   });
 
   it('/leaderboard has no violations', async () => {
-    vi.mock('@/utils/soroban', () => ({
-      getTopPayers: vi.fn().mockResolvedValue([]),
-      getTopFreelancers: vi.fn().mockResolvedValue([]),
-      getTopLPs: vi.fn().mockResolvedValue([]),
-    }));
     vi.mock('@/utils/federation', () => ({
       resolveFederatedAddress: vi.fn().mockResolvedValue(null),
     }));
