@@ -1,6 +1,15 @@
-import { GOVERNANCE_ADMIN_ADDRESS, CONTRACT_ID } from '@/constants';
+import { GOVERNANCE_ADMIN_ADDRESS, CONTRACT_ID, NETWORK_PASSPHRASE, RPC_URL } from '@/constants';
 import { assertAdminAddress } from '@/lib/admin-gate';
 import { GovernanceTxError } from '@/lib/governance-tx';
+import {
+  Account,
+  Address,
+  BASE_FEE,
+  Operation,
+  TransactionBuilder,
+  rpc,
+  scValToNative,
+} from '@stellar/stellar-sdk';
 import { getAllInvoices, getNativeXlmBalance, type Invoice } from '@/utils/soroban';
 import {
   executeProposal,
@@ -51,17 +60,42 @@ export interface AdminActionItem {
   };
 }
 
-let protocolPaused = false;
+export async function readProtocolPaused(): Promise<boolean> {
+  try {
+    const server = new rpc.Server(RPC_URL);
+    const tx = new TransactionBuilder(new Account(GOVERNANCE_ADMIN_ADDRESS, '0'), {
+      fee: BASE_FEE,
+      networkPassphrase: NETWORK_PASSPHRASE,
+    })
+      .addOperation(
+        Operation.invokeContractFunction({
+          contract: CONTRACT_ID,
+          function: 'is_paused',
+          args: [],
+        })
+      )
+      .setTimeout(30)
+      .build();
+    const sim = await server.simulateTransaction(tx);
+    if (rpc.Api.isSimulationSuccess(sim) && sim.result) {
+      return Boolean(scValToNative(sim.result.retval));
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
 
 export function isAdminAddress(address: string | null | undefined) {
   return Boolean(address) && address === GOVERNANCE_ADMIN_ADDRESS;
 }
 
 export async function fetchProtocolHealth(): Promise<ProtocolHealth> {
-  const [invoices, proposals, treasuryBalanceStroops] = await Promise.all([
+  const [invoices, proposals, treasuryBalanceStroops, paused] = await Promise.all([
     getAllInvoices(),
     fetchProposals(),
     getNativeXlmBalance(GOVERNANCE_ADMIN_ADDRESS).catch(() => 0n),
+    readProtocolPaused(),
   ]);
   const now = Math.floor(Date.now() / 1000);
   const disputedInvoices = invoices.filter((invoice) => invoice.status === 'Disputed');
@@ -73,7 +107,7 @@ export async function fetchProtocolHealth(): Promise<ProtocolHealth> {
   );
 
   return {
-    paused: protocolPaused,
+    paused,
     disputedInvoices,
     pendingProposals,
     readyProposals,
@@ -137,16 +171,30 @@ export async function fetchAdminActionHistory(): Promise<AdminActionItem[]> {
 export async function setProtocolPaused(
   paused: boolean,
   adminAddress: string,
-  _signTx: (txXdr: string) => Promise<string>
+  signTx: (txXdr: string) => Promise<string>
 ) {
-  // Fail fast for non-admin callers (#915). The Stellar contract remains the
-  // authoritative enforcement point; this guard only makes the rejection
-  // explicit before any transaction is built or signed.
   assertAdminAddress(adminAddress);
-  await new Promise((resolve) => setTimeout(resolve, 250));
-  protocolPaused = paused;
-  // eslint-disable-next-line no-restricted-properties -- Simulated pause hash pending on-chain implementation: https://github.com/Invoice-Liquidity-Network/ILN-Frontend/issues/1452
-  return { txHash: Math.random().toString(16).slice(2, 18), paused };
+  const server = new rpc.Server(RPC_URL);
+  const account = await server.getAccount(adminAddress);
+  const tx = new TransactionBuilder(account, {
+    fee: BASE_FEE,
+    networkPassphrase: NETWORK_PASSPHRASE,
+  })
+    .addOperation(
+      Operation.invokeContractFunction({
+        contract: CONTRACT_ID,
+        function: paused ? 'pause' : 'unpause',
+        args: [Address.fromString(adminAddress).toScVal()],
+      })
+    )
+    .setTimeout(60)
+    .build();
+
+  const prepared = await server.prepareTransaction(tx);
+  const signedXdr = await signTx(prepared.toXDR());
+  const signedTx = TransactionBuilder.fromXDR(signedXdr, NETWORK_PASSPHRASE);
+  const sent = await server.sendTransaction(signedTx);
+  return { txHash: sent.hash, paused };
 }
 
 export async function executeReadyProposals(
