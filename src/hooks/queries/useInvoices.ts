@@ -6,10 +6,9 @@ import {
   getAllInvoices,
   getInvoice,
   Invoice,
-  submitSignedTransaction,
 } from '@/utils/soroban';
 import { useWallet } from '@/context/WalletContext';
-import { useToast } from '@/context/ToastContext';
+import { useTransaction } from '@/hooks/useTransaction';
 import { isContractEventStreamingActive } from '@/lib/contract-event-stream-state';
 import { invoiceKeys, QUERY_TIMINGS } from './keys';
 import { createFinancialQueryConfig } from './defaultConfig';
@@ -56,47 +55,22 @@ export function useInvoice(id: bigint | null) {
 
 export function useFundInvoice() {
   const queryClient = useQueryClient();
-  const { address, signTx } = useWallet();
-  const { addToast } = useToast();
+  const { address } = useWallet();
+  const { execute } = useTransaction();
 
   return useMutation({
     mutationFn: async (invoiceId: bigint) => {
-      if (!address || !signTx) throw new Error('Wallet not connected');
-
+      if (!address) throw new Error('Wallet not connected');
       const tx = await fundInvoice(address, invoiceId);
-      return submitSignedTransaction({ tx, signTx });
-    },
-    onMutate: async (invoiceId) => {
-      await queryClient.cancelQueries({ queryKey: invoiceKeys.all });
-
-      const previousInvoices = queryClient.getQueryData<Invoice[]>(invoiceKeys.all);
-
-      if (previousInvoices) {
-        queryClient.setQueryData<Invoice[]>(invoiceKeys.all, (old) =>
-          old?.map((inv) => (inv.id === invoiceId ? { ...inv, status: 'Funded' } : inv))
-        );
-      }
-
-      return { previousInvoices };
-    },
-    onError: (err, invoiceId, context) => {
-      if (context?.previousInvoices) {
-        queryClient.setQueryData(invoiceKeys.all, context.previousInvoices);
-      }
-      addToast({
-        type: 'error',
-        title: 'Funding failed',
-        message: err instanceof Error ? err.message : 'Unknown error',
+      const res = await execute(tx, {
+        expectedAction: 'fund_invoice',
+        idempotencyKey: `fund:${invoiceId.toString()}:${address}`,
       });
+      if (!res.ok) throw new Error(res.error);
+      return res.result;
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: invoiceKeys.all });
-    },
-    onSuccess: () => {
-      addToast({
-        type: 'success',
-        title: 'Invoice funded successfully!',
-      });
     },
   });
 }
