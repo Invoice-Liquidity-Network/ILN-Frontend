@@ -175,7 +175,7 @@ export default function FundConfirmModal({
     trackFunnelStep('lp_funding', 'allowance_approved', {
       token: selectedToken?.symbol || 'token',
     });
-    setAllowance(invoice.amount);
+    await refreshAllowance(invoice, address);
   };
 
   const confirmFunding = async () => {
