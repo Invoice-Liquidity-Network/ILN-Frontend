@@ -90,12 +90,12 @@ const EXPECTED_TRANSACTION_SHAPES: Record<ExpectedTransactionAction, Transaction
   },
   cast_vote: {
     functionName: 'cast_vote',
-    argumentTypeVariants: [['address', 'u64', 'u32']],
+    argumentTypeVariants: [['address', 'u64', 'bool']],
     argumentSchemas: [
       [
         { name: 'Voter', kind: 'account' },
         { name: 'Proposal ID', kind: 'number' },
-        { name: 'Vote choice', kind: 'number' },
+        { name: 'Support', kind: 'boolean' },
       ],
     ],
   },
@@ -117,22 +117,17 @@ const EXPECTED_TRANSACTION_SHAPES: Record<ExpectedTransactionAction, Transaction
   },
   execute_proposal: {
     functionName: 'execute_proposal',
-    argumentTypeVariants: [['address', 'u64']],
-    argumentSchemas: [
-      [
-        { name: 'Executor', kind: 'account' },
-        { name: 'Proposal ID', kind: 'number' },
-      ],
-    ],
+    argumentTypeVariants: [['u64']],
+    argumentSchemas: [[{ name: 'Proposal ID', kind: 'number' }]],
   },
   veto_proposal: {
     functionName: 'veto_proposal',
-    argumentTypeVariants: [['address', 'u64', 'string']],
+    argumentTypeVariants: [['address', 'u64', 'bytes']],
     argumentSchemas: [
       [
-        { name: 'Voter', kind: 'account' },
+        { name: 'Signer', kind: 'account' },
         { name: 'Proposal ID', kind: 'number' },
-        { name: 'Reason', kind: 'text' },
+        { name: 'Reason hash', kind: 'hash' },
       ],
     ],
   },

@@ -72,7 +72,7 @@ describe('Issue #1038: on-chain proposal execution flow', () => {
     expect(onConfirmed).toHaveBeenCalledWith(hash);
   });
 
-  it('encodes caller and proposalId as typed ScVal parameters for execute_proposal', async () => {
+  it('encodes proposalId as u64 while keeping signer as source account for execute_proposal', async () => {
     const stub = createGovernanceRpcStub();
     const signTx = passthroughSignTx();
 
@@ -80,6 +80,7 @@ describe('Issue #1038: on-chain proposal execution flow', () => {
 
     expect(stub.simulateTransaction).toHaveBeenCalled();
     const simulatedTx = stub.simulateTransaction.mock.calls[0][0];
+    expect(simulatedTx.source).toBe(SIGNER);
     const op = simulatedTx.operations[0];
     expect(op.type).toBe('invokeHostFunction');
   });

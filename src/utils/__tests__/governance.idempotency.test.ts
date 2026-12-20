@@ -207,7 +207,7 @@ describe('governance idempotency and valid transaction hashes (#1146, #1148)', (
   describe('vetoProposal idempotency', () => {
     it('returns a valid 64-char hash and returns existing confirmation on duplicate veto', async () => {
       const stub = createGovernanceRpcStub();
-      const reasonHash = '0xidempotent_reason_hash';
+      const reasonHash = '0x' + 'ab'.repeat(32);
 
       const firstHash = await vetoProposal(
         5,
@@ -235,14 +235,14 @@ describe('governance idempotency and valid transaction hashes (#1146, #1148)', (
 
       const first = await vetoProposal(
         6,
-        '0xreason-a',
+        '0x' + 'aa'.repeat(32),
         SIGNER,
         passthroughSignTx(),
         governanceWriteOptions(stub)
       );
       const second = await vetoProposal(
         6,
-        '0xreason-b',
+        '0x' + 'bb'.repeat(32),
         SIGNER,
         passthroughSignTx(),
         governanceWriteOptions(stub)

@@ -37,6 +37,9 @@ describe('findTransactionPatternMismatches', () => {
   it.each([
     ['claim_default', ['address', 'u64']],
     ['appeal_default', ['u64', 'bytes']],
+    ['cast_vote', ['address', 'u64', 'bool']],
+    ['execute_proposal', ['u64']],
+    ['veto_proposal', ['address', 'u64', 'bytes']],
   ] as const)('accepts the %s contract payload shape', (action, types) => {
     const decoded: DecodedTransaction = {
       ...fundTransaction,

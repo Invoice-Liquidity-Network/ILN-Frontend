@@ -82,14 +82,13 @@ const server = getRpcClient();
 /**
  * Governance mutation entry points on `iln_governance`.
  *
- * `cast_vote(voter: address, proposal_id: u64, choice: u32)` is the shape
- * already pinned by the signing-preview allowlist
- * (`src/utils/transactionPattern.ts`) and by
- * `docs/frontend-mock-closure-audit.md`. The remaining three follow the same
- * convention — caller address first, then the proposal selector — and are
- * declared in {@link GOVERNANCE_MUTATION_ARITY} so a contract-side rename or
- * signature change is a one-line edit here rather than a hunt through
- * call sites (`sync:smart-contract`).
+ * Signatures are derived from `ILN-Smart-Contract @ aa9b7c5`
+ * (`contracts/iln_governance/src/lib.rs`) and documented in
+ * `docs/governance-abi.md`. Each entry point is declared in
+ * {@link GOVERNANCE_MUTATION_ARITY} and pinned by the signing-preview allowlist
+ * (`src/utils/transactionPattern.ts`) plus ABI conformance tests
+ * (`src/utils/__tests__/governance.abi-conformance.test.ts`) so any contract
+ * drift fails CI immediately (`sync:smart-contract`).
  */
 export type GovernanceMutationMethod =
   | 'cast_vote'
@@ -103,7 +102,7 @@ export type GovernanceMutationMethod =
  * `HostError` from the host function.
  */
 export const GOVERNANCE_MUTATION_ARITY: Record<GovernanceMutationMethod, number> = {
-  /** `cast_vote(voter: address, proposal_id: u64, choice: u32)` */
+  /** `cast_vote(voter: Address, proposal_id: u64, support: bool)` */
   cast_vote: 3,
   /**
    * `create_proposal(proposer: address, kind: u32, title: string,
@@ -111,9 +110,9 @@ export const GOVERNANCE_MUTATION_ARITY: Record<GovernanceMutationMethod, number>
    * figure for rate proposals or the token address for allowlist proposals.
    */
   create_proposal: 5,
-  /** `execute_proposal(caller: address, proposal_id: u64)` */
-  execute_proposal: 2,
-  /** `veto_proposal(admin: address, proposal_id: u64, reason_hash: string)` */
+  /** `execute_proposal(proposal_id: u64)` — signer remains the tx source account for fees. */
+  execute_proposal: 1,
+  /** `veto_proposal(signer: Address, proposal_id: u64, reason_hash: BytesN<32>)` */
   veto_proposal: 3,
 };
 

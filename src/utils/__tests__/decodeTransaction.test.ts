@@ -120,7 +120,7 @@ describe('decodeTransactionXdr', () => {
   it('decodes a cast_vote transaction (governance)', () => {
     const voter = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
     const proposalId = 100n;
-    const vote = 1;
+    const support = true;
 
     const GOVERNANCE_CONTRACT = 'CD3TE3IAHM737P236XZL2OYU275ZKD6MN7YH7PYYAXYIGEH55OPEWYJC';
 
@@ -129,7 +129,7 @@ describe('decodeTransactionXdr', () => {
       [
         Address.fromString(voter).toScVal(),
         nativeToScVal(proposalId, { type: 'u64' }),
-        nativeToScVal(vote, { type: 'u32' }),
+        nativeToScVal(support, { type: 'bool' }),
       ],
       GOVERNANCE_CONTRACT
     );
@@ -146,7 +146,8 @@ describe('decodeTransactionXdr', () => {
     expect(op.args[0].type).toBe('address');
     expect(op.args[0].value).toBe(voter);
     expect(op.args[1].value).toBe('100');
-    expect(op.args[2].value).toBe('1');
+    expect(op.args[2].type).toBe('bool');
+    expect(op.args[2].value).toBe('true');
   });
 
   it('decodes a submit_invoice transaction via invokeContractFunction', () => {

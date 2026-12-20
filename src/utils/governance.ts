@@ -895,17 +895,48 @@ export async function fetchProposal(
 // settlement below, so they cache network truth rather than invent it.
 
 /**
- * Vote choice as the contract encodes it.
+ * Vote support boolean as the `iln_governance` contract encodes it.
  *
- * `cast_vote(voter: address, proposal_id: u64, choice: u32)` — the shape
- * pinned by the signing-preview allowlist in
- * `src/utils/transactionPattern.ts`. Keep this map and that allowlist in step
- * with the `iln_governance` contract (`sync:smart-contract`).
+ * `cast_vote(voter: Address, proposal_id: u64, support: bool)` — derived from
+ * `ILN-Smart-Contract @ aa9b7c5` (`contracts/iln_governance/src/lib.rs:1931`)
+ * and pinned by `src/utils/transactionPattern.ts` and `docs/governance-abi.md`.
+ * The contract only supports a binary `bool` vote (`For` = `true`,
+ * `Against` = `false`); there is no `Abstain` variant.
  */
-const VOTE_CHOICE_CODE: Record<VoteChoice, number> = {
-  For: 1,
-  Against: 0,
+const VOTE_CHOICE_SUPPORT: Record<VoteChoice, boolean> = {
+  For: true,
+  Against: false,
 };
+
+/**
+ * Validates and normalizes a 32-byte hex digest for `veto_proposal`'s
+ * `reason_hash: BytesN<32>` parameter (`contracts/iln_governance/src/lib.rs:2744`).
+ * Accepts either a raw 64-char hex string or a `0x`-prefixed 64-char hex string.
+ */
+export function normalizeVetoReasonHash(reasonHash: string): string {
+  const trimmed = reasonHash?.trim() ?? '';
+  const withoutPrefix =
+    trimmed.startsWith('0x') || trimmed.startsWith('0X') ? trimmed.slice(2) : trimmed;
+  if (!/^[0-9a-fA-F]{64}$/.test(withoutPrefix)) {
+    throw new GovernanceTxError({
+      code: 'SIMULATION_FAILED',
+      phase: 'preflight',
+      method: 'veto_proposal',
+      message:
+        'veto_proposal reason_hash must be a 32-byte hexadecimal digest (64 hex characters).',
+      remediation:
+        'Provide a valid 32-byte SHA-256 hex digest for the veto reason before submitting.',
+      resubmitSafe: true,
+    });
+  }
+  return withoutPrefix.toLowerCase();
+}
+
+/** Encodes a validated 32-byte hex digest as Soroban `BytesN<32>`. */
+export function encodeVetoReasonHash(reasonHash: string): xdr.ScVal {
+  const normalizedHex = normalizeVetoReasonHash(reasonHash);
+  return xdr.ScVal.scvBytes(Buffer.from(normalizedHex, 'hex'));
+}
 
 /** Proposal types as the contract's `create_proposal` discriminant. */
 const PROPOSAL_TYPE_CODE: Record<CreateProposalFormType, number> = {
@@ -1097,7 +1128,7 @@ export async function castVote(
       args: [
         Address.fromString(voter).toScVal(),
         nativeToScVal(proposalId, { type: 'u64' }),
-        nativeToScVal(VOTE_CHOICE_CODE[choice], { type: 'u32' }),
+        nativeToScVal(VOTE_CHOICE_SUPPORT[choice], { type: 'bool' }),
       ],
       signerAddress: voter,
       signTx,
@@ -1159,7 +1190,7 @@ export async function executeProposal(
 
     const { txHash } = await executeGovernanceMutation({
       method: 'execute_proposal',
-      args: [Address.fromString(caller).toScVal(), nativeToScVal(proposalId, { type: 'u64' })],
+      args: [nativeToScVal(proposalId, { type: 'u64' })],
       signerAddress: caller,
       signTx,
       pendingLabel: `execute_proposal:${proposalId}`,
@@ -1193,13 +1224,15 @@ export async function vetoProposal(
   requireSep10Session(adminAddress);
 
   const admin = requireSigner(adminAddress, 'veto_proposal');
-  const cacheKey = `veto:${proposalId}:${reasonHash}`;
+  const normalizedReasonHash = normalizeVetoReasonHash(reasonHash);
+  const reasonHashScVal = xdr.ScVal.scvBytes(Buffer.from(normalizedReasonHash, 'hex'));
+  const cacheKey = `veto:${proposalId}:${normalizedReasonHash}`;
 
   // Idempotent replay of an identical, already-confirmed veto (#1146).
   const existing = proposalTxHashes.get(cacheKey);
   if (existing) return existing;
 
-  return coalesceInFlight(vetoInFlight, `${proposalId}:${reasonHash}`, async () => {
+  return coalesceInFlight(vetoInFlight, `${proposalId}:${normalizedReasonHash}`, async () => {
     // Simulation fails before signing: no wallet prompt, no veto record (#1063).
     if (options.simulate) {
       await assertGovernanceSimulationPassed(options.simulate);
@@ -1210,7 +1243,7 @@ export async function vetoProposal(
       args: [
         Address.fromString(admin).toScVal(),
         nativeToScVal(proposalId, { type: 'u64' }),
-        nativeToScVal(reasonHash, { type: 'string' }),
+        reasonHashScVal,
       ],
       signerAddress: admin,
       signTx,

@@ -142,7 +142,7 @@ function buildRealTransaction() {
 const castVoteArgs = () => [
   Address.fromString(SIGNER).toScVal(),
   nativeToScVal(1, { type: 'u64' }),
-  nativeToScVal(1, { type: 'u32' }),
+  nativeToScVal(true, { type: 'bool' }),
 ];
 
 let prepared: ReturnType<typeof buildRealTransaction>;
