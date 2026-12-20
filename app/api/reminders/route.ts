@@ -7,7 +7,7 @@ import PaymentReminderEmail from '@/emails/PaymentReminder';
 import { getAllInvoices, getTokenMetadata } from '@/utils/soroban';
 import { formatTokenAmount } from '@/utils/format';
 import { checkRateLimit, getClientKey } from '@/lib/rate-limit';
-import { verifySessionToken } from '@/lib/auth/verifySessionToken';
+import { verifyWalletSession } from '@/lib/auth/session';
 import { generateNonce, sign } from '@/lib/reminders/unsubscribe-token';
 import { formatDueDate } from '@/utils/dates';
 
@@ -60,12 +60,18 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Invalid enabled flag' }, { status: 400 });
     }
 
-    // #1396: writes need a SEP-10 session for the same account, so nobody can
+    // #1396 / #1475: writes need a SEP-10 session for the same account, so nobody can
     // redirect or disable another payer's reminders.
-    const auth = verifySessionToken(req.headers.get('authorization'));
+    const auth = verifyWalletSession(req);
     if (!auth.ok) {
+      if (auth.code === 'configuration_error') {
+        return NextResponse.json(
+          { error: 'Authentication service unavailable', code: auth.code },
+          { status: 503, headers: { 'Cache-Control': 'no-store' } }
+        );
+      }
       return NextResponse.json(
-        { error: 'Authentication required', code: auth.code },
+        { error: auth.error, code: auth.code },
         { status: 401, headers: { 'Cache-Control': 'no-store' } }
       );
     }

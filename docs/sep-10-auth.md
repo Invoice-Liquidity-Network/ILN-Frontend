@@ -41,3 +41,14 @@ Apply [supabase/migrations/003_sep10_auth_challenges.sql](../supabase/migrations
 5. Rotate the SEP-10 and JWT secrets through the deployment's secret manager if either is exposed. A JWT secret rotation invalidates existing sessions.
 
 Stable error response codes are documented in [the auth API reference](api-routes.md#apiauthchallenge).
+
+## Server-side session verification
+
+All protected API routes (including `/api/dispute` and `/api/reminders`) use the single SEP-10 session verifier exported from `src/lib/auth` (`verifyWalletSession` for a discriminated result, or `requireWalletSession` for the throwing variant):
+
+- **Library choice:** Uses `jsonwebtoken` (`jwt.verify` pinned to `algorithms: ['HS256']`) rather than a custom base64url/HMAC implementation because API routes run on the Node.js runtime (`jsonwebtoken` is already used to mint sessions in `/api/auth/verify`), preventing algorithm-confusion (`alg=none`), base64url padding, and duplicate-key bugs.
+- **Claims verified on every path:** `HS256` signature, `iss` (`SEP10_HOME_DOMAIN`), `aud` (`NEXT_PUBLIC_APP_URL` hostname), `network` (`NETWORK_PASSPHRASE`), StrKey-validated Ed25519 `account`, required numeric `exp`, `nbf`, and `iat` clock-skew sanity (`<= 30s` future tolerance).
+- **Consistent error codes:**
+  - `authorization_denied` (HTTP `401`): missing/malformed Bearer token, invalid signature, disallowed `alg`, wrong `iss`/`aud`/`network`, future `nbf`/`iat`, missing `exp`, or malformed `account`.
+  - `session_expired` (HTTP `401`): `exp` is in the past.
+  - `configuration_error` (HTTP `503`): missing or invalid SEP-10 server environment configuration.

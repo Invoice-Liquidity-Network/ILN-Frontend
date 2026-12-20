@@ -1,7 +1,12 @@
+// @vitest-environment node
+
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { POST, GET } from '../app/api/reminders/route';
 import { NextRequest } from 'next/server';
+import { Keypair } from '@stellar/stellar-sdk';
+import jwt from 'jsonwebtoken';
 import { Resend } from 'resend';
+import { NETWORK_PASSPHRASE } from '@/constants';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import * as soroban from '@/utils/soroban';
 
@@ -22,6 +27,7 @@ vi.mock('@/lib/supabase', () => {
   const mock = {
     from: vi.fn().mockReturnThis(),
     upsert: vi.fn().mockReturnThis(),
+    update: vi.fn().mockReturnThis(),
     select: vi.fn().mockReturnThis(),
     eq: vi.fn().mockReturnThis(),
     single: vi.fn().mockReturnThis(),
@@ -49,13 +55,37 @@ import { getNotificationsServiceStatus } from '@/lib/notifications';
 describe('/api/reminders API route', () => {
   let mockSupabase: any;
   const VALID_ADDRESS = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
+  const JWT_SECRET = 'test-only-jwt-secret-with-enough-entropy-32+';
+  const HOME_DOMAIN = 'auth.example.test';
+  const APP_DOMAIN = 'app.example.test';
   let ipCounter = 0;
 
-  function makePostRequest(body: unknown, ip?: string) {
+  function makeSessionToken(
+    account: string = VALID_ADDRESS,
+    overrides: jwt.SignOptions = {},
+    network: string = NETWORK_PASSPHRASE
+  ) {
+    return jwt.sign({ account, network }, JWT_SECRET, {
+      algorithm: 'HS256',
+      issuer: HOME_DOMAIN,
+      audience: APP_DOMAIN,
+      expiresIn: 300,
+      ...overrides,
+    });
+  }
+
+  function makePostRequest(
+    body: unknown,
+    ip?: string,
+    authorization: string | null = `Bearer ${makeSessionToken()}`
+  ) {
     return new NextRequest('http://localhost/api/reminders', {
       method: 'POST',
       body: JSON.stringify(body),
-      headers: { 'x-forwarded-for': ip ?? `10.2.0.${++ipCounter}` },
+      headers: {
+        'x-forwarded-for': ip ?? `10.2.0.${++ipCounter}`,
+        ...(authorization ? { authorization } : {}),
+      },
     });
   }
 
@@ -70,11 +100,16 @@ describe('/api/reminders API route', () => {
     process.env.CRON_SECRET = 'test-secret';
     process.env.RESEND_API_KEY = 're_test_123';
     process.env.UNSUBSCRIBE_TOKEN_SECRET = 'a-sufficiently-long-secret-key-for-tests';
+    process.env.SEP10_SERVER_SECRET_KEY = Keypair.random().secret();
+    process.env.SEP10_HOME_DOMAIN = HOME_DOMAIN;
+    process.env.JWT_SECRET_KEY = JWT_SECRET;
+    process.env.NEXT_PUBLIC_APP_URL = `https://${APP_DOMAIN}`;
 
     mockSupabase = getSupabaseAdmin();
     // Default mocks for chaining
     mockSupabase.from.mockReturnValue(mockSupabase);
     mockSupabase.upsert.mockReturnValue(mockSupabase);
+    mockSupabase.update.mockReturnValue(mockSupabase);
     mockSupabase.select.mockReturnValue(mockSupabase);
     mockSupabase.eq.mockReturnValue(mockSupabase);
     mockSupabase.insert.mockReturnValue(mockSupabase);
@@ -211,6 +246,61 @@ describe('/api/reminders API route', () => {
         makePostRequest({ address: VALID_ADDRESS, email: 'test@example.com' }, ip)
       );
       expect(limited.status).toBe(429);
+    });
+
+    it('returns 401 authorization_denied when session token is missing', async () => {
+      const response = await POST(
+        makePostRequest({ address: VALID_ADDRESS, email: 'test@example.com' }, undefined, null)
+      );
+      const body = await response.json();
+
+      expect(response.status).toBe(401);
+      expect(body.code).toBe('authorization_denied');
+      expect(mockSupabase.upsert).not.toHaveBeenCalled();
+    });
+
+    it('returns 401 session_expired when session token is expired', async () => {
+      const response = await POST(
+        makePostRequest(
+          { address: VALID_ADDRESS, email: 'test@example.com' },
+          undefined,
+          `Bearer ${makeSessionToken(VALID_ADDRESS, { expiresIn: -10 })}`
+        )
+      );
+      const body = await response.json();
+
+      expect(response.status).toBe(401);
+      expect(body.code).toBe('session_expired');
+      expect(mockSupabase.upsert).not.toHaveBeenCalled();
+    });
+
+    it('returns 401 authorization_denied when session token carries a malformed non-StrKey account', async () => {
+      const response = await POST(
+        makePostRequest(
+          { address: VALID_ADDRESS, email: 'test@example.com' },
+          undefined,
+          `Bearer ${makeSessionToken('not-a-valid-strkey')}`
+        )
+      );
+      const body = await response.json();
+
+      expect(response.status).toBe(401);
+      expect(body.code).toBe('authorization_denied');
+      expect(mockSupabase.upsert).not.toHaveBeenCalled();
+    });
+
+    it('returns 403 when session account does not match body address', async () => {
+      const otherWallet = Keypair.random().publicKey();
+      const response = await POST(
+        makePostRequest(
+          { address: VALID_ADDRESS, email: 'test@example.com' },
+          undefined,
+          `Bearer ${makeSessionToken(otherWallet)}`
+        )
+      );
+
+      expect(response.status).toBe(403);
+      expect(mockSupabase.upsert).not.toHaveBeenCalled();
     });
   });
 
