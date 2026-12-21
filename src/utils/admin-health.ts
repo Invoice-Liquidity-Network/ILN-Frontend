@@ -1,6 +1,15 @@
-import { GOVERNANCE_ADMIN_ADDRESS, CONTRACT_ID } from '@/constants';
+import { GOVERNANCE_ADMIN_ADDRESS, CONTRACT_ID, NETWORK_PASSPHRASE, RPC_URL } from '@/constants';
 import { assertAdminAddress } from '@/lib/admin-gate';
 import { GovernanceTxError } from '@/lib/governance-tx';
+import {
+  Account,
+  Address,
+  BASE_FEE,
+  Operation,
+  TransactionBuilder,
+  rpc,
+  scValToNative,
+} from '@stellar/stellar-sdk';
 import { getAllInvoices, getNativeXlmBalance, type Invoice } from '@/utils/soroban';
 import {
   executeProposal,
@@ -18,9 +27,9 @@ export interface ProtocolHealth {
   disputedInvoices: Invoice[];
   pendingProposals: Proposal[];
   readyProposals: Proposal[];
-  oracleLastUpdatedAt: number;
+  oracleLastUpdatedAt: number | null;
   contractVersion: string;
-  upgradeWindowStartsAt: number;
+  upgradeWindowStartsAt: number | null;
   treasuryBalanceStroops: bigint;
 }
 
@@ -51,18 +60,52 @@ export interface AdminActionItem {
   };
 }
 
-let protocolPaused = false;
+async function simulateReadMethod(fnName: string): Promise<unknown> {
+  try {
+    const server = new rpc.Server(RPC_URL);
+    const tx = new TransactionBuilder(new Account(GOVERNANCE_ADMIN_ADDRESS, '0'), {
+      fee: BASE_FEE,
+      networkPassphrase: NETWORK_PASSPHRASE,
+    })
+      .addOperation(
+        Operation.invokeContractFunction({
+          contract: CONTRACT_ID,
+          function: fnName,
+          args: [],
+        })
+      )
+      .setTimeout(30)
+      .build();
+    const sim = await server.simulateTransaction(tx);
+    if (rpc.Api.isSimulationSuccess(sim) && sim.result) {
+      return scValToNative(sim.result.retval);
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function readProtocolPaused(): Promise<boolean> {
+  const val = await simulateReadMethod('is_paused');
+  return Boolean(val);
+}
 
 export function isAdminAddress(address: string | null | undefined) {
   return Boolean(address) && address === GOVERNANCE_ADMIN_ADDRESS;
 }
 
 export async function fetchProtocolHealth(): Promise<ProtocolHealth> {
-  const [invoices, proposals, treasuryBalanceStroops] = await Promise.all([
-    getAllInvoices(),
-    fetchProposals(),
-    getNativeXlmBalance(GOVERNANCE_ADMIN_ADDRESS).catch(() => 0n),
-  ]);
+  const [invoices, proposals, treasuryBalanceStroops, paused, rawVersion, rawOracle, rawMigration] =
+    await Promise.all([
+      getAllInvoices(),
+      fetchProposals(),
+      getNativeXlmBalance(GOVERNANCE_ADMIN_ADDRESS).catch(() => 0n),
+      readProtocolPaused(),
+      simulateReadMethod('get_version'),
+      simulateReadMethod('get_oracle_status'),
+      simulateReadMethod('get_migration_status'),
+    ]);
   const now = Math.floor(Date.now() / 1000);
   const disputedInvoices = invoices.filter((invoice) => invoice.status === 'Disputed');
   const pendingProposals = proposals.filter((proposal) => proposal.status === 'Active');
@@ -72,15 +115,31 @@ export async function fetchProtocolHealth(): Promise<ProtocolHealth> {
       (proposal.executableAfter === undefined || proposal.executableAfter <= now)
   );
 
+  const oracleLastUpdatedAt =
+    rawOracle && typeof rawOracle === 'object' && 'last_updated_at' in rawOracle
+      ? Number((rawOracle as { last_updated_at: number | bigint }).last_updated_at)
+      : null;
+
+  const upgradeWindowStartsAt =
+    rawMigration && typeof rawMigration === 'object' && 'window_starts_at' in rawMigration
+      ? Number((rawMigration as { window_starts_at: number | bigint }).window_starts_at)
+      : null;
+
+  const contractVersion =
+    typeof rawVersion === 'string' && rawVersion.length > 0
+      ? rawVersion
+      : typeof rawVersion === 'number' || typeof rawVersion === 'bigint'
+        ? String(rawVersion)
+        : 'unavailable';
+
   return {
-    paused: protocolPaused,
+    paused,
     disputedInvoices,
     pendingProposals,
     readyProposals,
-    oracleLastUpdatedAt: now - 11 * 60,
-    contractVersion:
-      process.env.NEXT_PUBLIC_CONTRACT_VERSION ?? `testnet:${CONTRACT_ID.slice(0, 8)}`,
-    upgradeWindowStartsAt: now + 5 * 24 * 60 * 60,
+    oracleLastUpdatedAt,
+    contractVersion,
+    upgradeWindowStartsAt,
     treasuryBalanceStroops,
   };
 }
@@ -137,16 +196,30 @@ export async function fetchAdminActionHistory(): Promise<AdminActionItem[]> {
 export async function setProtocolPaused(
   paused: boolean,
   adminAddress: string,
-  _signTx: (txXdr: string) => Promise<string>
+  signTx: (txXdr: string) => Promise<string>
 ) {
-  // Fail fast for non-admin callers (#915). The Stellar contract remains the
-  // authoritative enforcement point; this guard only makes the rejection
-  // explicit before any transaction is built or signed.
   assertAdminAddress(adminAddress);
-  await new Promise((resolve) => setTimeout(resolve, 250));
-  protocolPaused = paused;
-  // eslint-disable-next-line no-restricted-properties -- Simulated pause hash pending on-chain implementation: https://github.com/Invoice-Liquidity-Network/ILN-Frontend/issues/1452
-  return { txHash: Math.random().toString(16).slice(2, 18), paused };
+  const server = new rpc.Server(RPC_URL);
+  const account = await server.getAccount(adminAddress);
+  const tx = new TransactionBuilder(account, {
+    fee: BASE_FEE,
+    networkPassphrase: NETWORK_PASSPHRASE,
+  })
+    .addOperation(
+      Operation.invokeContractFunction({
+        contract: CONTRACT_ID,
+        function: paused ? 'pause' : 'unpause',
+        args: [Address.fromString(adminAddress).toScVal()],
+      })
+    )
+    .setTimeout(60)
+    .build();
+
+  const prepared = await server.prepareTransaction(tx);
+  const signedXdr = await signTx(prepared.toXDR());
+  const signedTx = TransactionBuilder.fromXDR(signedXdr, NETWORK_PASSPHRASE);
+  const sent = await server.sendTransaction(signedTx);
+  return { txHash: sent.hash, paused };
 }
 
 export async function executeReadyProposals(
