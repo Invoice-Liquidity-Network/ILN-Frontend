@@ -14,6 +14,7 @@ export interface NotificationPreferences {
 
 interface LPSettings {
   minReputation: number;
+  requireOracleVerification: boolean;
   notificationPreferences: NotificationPreferences;
 }
 
@@ -32,6 +33,7 @@ const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
 
 const DEFAULT_SETTINGS: LPSettings = {
   minReputation: 0,
+  requireOracleVerification: false,
   notificationPreferences: DEFAULT_NOTIFICATION_PREFERENCES,
 };
 
