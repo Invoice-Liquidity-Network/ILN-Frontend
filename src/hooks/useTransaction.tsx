@@ -4,7 +4,7 @@ import { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { Transaction } from '@stellar/stellar-sdk';
-import { submitSignedTransaction } from '@/utils/soroban';
+import { submitSignedTransaction, TransactionTimeoutError } from '@/utils/soroban';
 import { useToast } from '@/context/ToastContext';
 import { useWallet } from '@/context/WalletContext';
 import { notifyTxSuccess } from '@/utils/txEvents';
@@ -294,12 +294,9 @@ export function useTransaction(): UseTransactionResult {
       const successMessage = resolvedOptions.successMessage ?? 'Your transaction was confirmed.';
 
       inFlightRef.current = true;
-      // Transaction retry idempotency (#1146): deduplicate concurrent or recent duplicate operations
-      const opKey =
-        resolvedOptions.idempotencyKey ||
-        (resolvedOptions.expectedAction
-          ? `${resolvedOptions.expectedAction}:${resolvedOptions.title || ''}`
-          : resolvedOptions.title || 'generic-operation');
+      // Transaction retry idempotency (#1146, #1448): only cache confirmed results when an explicit idempotencyKey is provided; never key by toast title.
+      const explicitKey = resolvedOptions.idempotencyKey;
+      const opKey = explicitKey || resolvedOptions.expectedAction || 'generic-operation';
 
       // If identical operation is already in flight, prevent duplicate signing/submission
       if (inFlightKeysRef.current.has(opKey)) {
@@ -307,11 +304,13 @@ export function useTransaction(): UseTransactionResult {
         return { ok: false, error: 'Duplicate operation already in flight', kind: 'contract' };
       }
 
-      // If already confirmed within 5 minutes, return confirmed result idempotently
-      const cached = confirmedOperationsRef.current.get(opKey);
-      if (cached && Date.now() - cached.timestamp < 5 * 60 * 1000) {
-        inFlightRef.current = false;
-        return { ok: true, result: cached.result as T };
+      // If already confirmed within 5 minutes for an explicit idempotencyKey, return confirmed result idempotently
+      if (explicitKey) {
+        const cached = confirmedOperationsRef.current.get(explicitKey);
+        if (cached && Date.now() - cached.timestamp < 5 * 60 * 1000) {
+          inFlightRef.current = false;
+          return { ok: true, result: cached.result as T };
+        }
       }
 
       inFlightKeysRef.current.add(opKey);
@@ -494,6 +493,31 @@ export function useTransaction(): UseTransactionResult {
 
           activeToastIdRef.current = null;
           return { ok: false, error: err.remediation, kind: 'governance' };
+        }
+
+        if (err instanceof TransactionTimeoutError) {
+          setError(err.message);
+          setSuccess(false);
+          setLifecycle('confirming');
+          setTxHash(err.txHash);
+
+          recordSigningAttempt({
+            flow: resolvedOptions.expectedAction ?? 'transaction',
+            success: false,
+            errorCode: err.code,
+            errorMessage: err.message,
+          });
+
+          updateToast(toastId, {
+            type: 'warning',
+            title: "Still confirming — we'll keep checking",
+            message: err.message,
+            txHash: err.txHash,
+            action: undefined,
+          });
+
+          activeToastIdRef.current = null;
+          return { ok: false, error: err.message, kind: 'contract' };
         }
 
         const formattedErr = formatContractError(err);

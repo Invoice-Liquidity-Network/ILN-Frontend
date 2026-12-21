@@ -1508,8 +1508,9 @@ export async function submitInvoiceTransaction({
     // for a later reconcile pass instead of assuming a verdict.
     if (finalResult.status === rpc.Api.GetTransactionStatus.FAILED) {
       removePendingTransaction(sent.hash);
+      throw new Error(`Transaction failed with status ${String(finalResult.status)}.`);
     }
-    throw new Error(`Transaction failed with status ${String(finalResult.status)}.`);
+    throw new TransactionTimeoutError(sent.hash);
   }
   removePendingTransaction(sent.hash);
 
@@ -1676,6 +1677,18 @@ export async function getSorobanTransactionStatus(
   }
 }
 
+export class TransactionTimeoutError extends Error {
+  readonly txHash: string;
+  readonly resubmitSafe = false;
+  readonly code = 'TX_TIMEOUT';
+
+  constructor(txHash: string, message = "Still confirming — we'll keep checking") {
+    super(message);
+    this.name = 'TransactionTimeoutError';
+    this.txHash = txHash;
+  }
+}
+
 export async function submitSignedTransaction({
   tx,
   signTx,
@@ -1721,8 +1734,9 @@ export async function submitSignedTransaction({
     // for a later reconcile pass instead of assuming a verdict.
     if (finalResult.status === rpc.Api.GetTransactionStatus.FAILED) {
       removePendingTransaction(sent.hash);
+      throw new Error(`Transaction failed with status ${String(finalResult.status)}.`);
     }
-    throw new Error(`Transaction failed with status ${String(finalResult.status)}.`);
+    throw new TransactionTimeoutError(sent.hash);
   }
   removePendingTransaction(sent.hash);
   return { txHash: sent.hash };

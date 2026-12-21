@@ -146,6 +146,7 @@ export default function FundConfirmModal({
       },
       {
         expectedAction: 'approve',
+        idempotencyKey: `approve:${invoice.id.toString()}:${address}`,
         invoiceToken: selectedToken ?? selectedInvoiceToken ?? undefined,
         title: t('moneyFlows.fund.approvingTitle', {
           symbol: selectedToken?.symbol || t('moneyFlows.common.token'),
@@ -174,7 +175,7 @@ export default function FundConfirmModal({
     trackFunnelStep('lp_funding', 'allowance_approved', {
       token: selectedToken?.symbol || 'token',
     });
-    setAllowance(invoice.amount);
+    await refreshAllowance(invoice, address);
   };
 
   const confirmFunding = async () => {
