@@ -80,12 +80,6 @@ export interface ReputationScore {
   last_activity_ledger?: number;
 }
 
-export interface ReputationEvent {
-  type: 'submitted' | 'paid' | 'defaulted' | 'score_updated';
-  timestamp: number;
-  score?: number;
-}
-
 export interface InsurancePoolInfo {
   balance: bigint;
   enrolled_count: number;
@@ -361,19 +355,19 @@ export async function listInvoicesBySubmitter(
   }
 }
 
+/**
+ * Invoices where `payerAddress` is the payer.
+ *
+ * The contract does not export `list_invoices_by_payer`, so this filters the
+ * bounded contract scan (`getAllInvoices`) instead. Replace with an
+ * indexer-backed, address-filtered query once that resource is available
+ * (see src/lib/indexer/resources.ts).
+ */
 export async function listInvoicesByPayer(payerAddress: string): Promise<Invoice[]> {
   try {
-    const params: xdr.ScVal[] = [Address.fromString(payerAddress).toScVal()];
-    const callResult = await server.simulateTransaction(
-      buildReadTransaction(CONTRACT_ID, 'list_invoices_by_payer', params)
-    );
-    if (rpc.Api.isSimulationSuccess(callResult) && callResult.result?.retval) {
-      const native = scValToNative(callResult.result.retval);
-      if (Array.isArray(native)) {
-        return native.map(parseInvoiceFromNative);
-      }
-    }
-    return [];
+    const normalized = payerAddress.toLowerCase();
+    const invoices = await getAllInvoices();
+    return invoices.filter((invoice) => invoice.payer?.toLowerCase() === normalized);
   } catch {
     return [];
   }
@@ -687,28 +681,6 @@ export async function getReputation(address: string): Promise<ReputationScore | 
   }
 }
 
-export async function getReputationEvents(address: string): Promise<ReputationEvent[]> {
-  try {
-    const params: xdr.ScVal[] = [Address.fromString(address).toScVal()];
-    const callResult = await server.simulateTransaction(
-      buildReadTransaction(CONTRACT_ID, 'get_reputation_events', params)
-    );
-    if (!rpc.Api.isSimulationSuccess(callResult) || !callResult.result?.retval) return [];
-    const native = scValToNative(callResult.result.retval);
-    if (!Array.isArray(native)) return [];
-
-    return native
-      .map((event) => ({
-        type: String(event.type ?? event.event ?? 'score_updated') as ReputationEvent['type'],
-        timestamp: Number(event.timestamp ?? event.ledger_time ?? 0),
-        score: event.score === undefined ? undefined : Number(event.score),
-      }))
-      .filter((event) => Number.isFinite(event.timestamp) && event.timestamp > 0);
-  } catch {
-    return [];
-  }
-}
-
 export interface TopPayer {
   address: string;
   score: number;
@@ -840,6 +812,7 @@ export async function getTopLPs(limit = 50): Promise<TopLP[]> {
 export type ProtocolStatusState = 'active' | 'paused' | 'unknown';
 
 export interface ProtocolStatus {
+  /** `unknown` when the pause status could not be read; money actions fail closed. */
   state: ProtocolStatusState;
   paused: boolean;
   paused_at?: number;
@@ -889,28 +862,30 @@ export interface AdminAction {
   tx_hash?: string;
 }
 
+/**
+ * Reads the on-chain admin action log via `get_recent_admin_actions(limit)`.
+ * Throws when the read fails so callers can show an error state rather than an empty log.
+ */
 export async function getAdminActions(limit: number = 50): Promise<AdminAction[]> {
-  try {
-    const params: xdr.ScVal[] = [nativeToScVal(limit, { type: 'u32' })];
-    const callResult = await server.simulateTransaction(
-      buildReadTransaction(CONTRACT_ID, 'get_admin_actions', params)
-    );
-    if (rpc.Api.isSimulationSuccess(callResult) && callResult.result?.retval) {
-      const native = scValToNative(callResult.result.retval);
-      if (!Array.isArray(native)) return [];
-      return native.map((entry) => ({
-        id: String(entry.id ?? entry.action_id ?? ''),
-        action_type: String(entry.action_type ?? entry.type ?? 'unknown'),
-        actor: String(entry.actor ?? entry.admin ?? entry.address ?? ''),
-        timestamp: Number(entry.timestamp ?? entry.ts ?? 0),
-        details: String(entry.details ?? entry.description ?? ''),
-        tx_hash: entry.tx_hash ? String(entry.tx_hash) : undefined,
-      }));
-    }
-  } catch {
-    // Contract may not have get_admin_actions yet — fall back to empty list.
+  const params: xdr.ScVal[] = [nativeToScVal(limit, { type: 'u32' })];
+  const callResult = await server.simulateTransaction(
+    buildReadTransaction(CONTRACT_ID, 'get_recent_admin_actions', params)
+  );
+  if (!rpc.Api.isSimulationSuccess(callResult) || !callResult.result?.retval) {
+    throw new Error('Admin action history is unavailable.');
   }
-  return [];
+  const native = scValToNative(callResult.result.retval);
+  if (!Array.isArray(native)) {
+    throw new Error('Admin action history returned an unexpected shape.');
+  }
+  return native.map((entry) => ({
+    id: String(entry.id ?? entry.action_id ?? ''),
+    action_type: String(entry.action_type ?? entry.type ?? 'unknown'),
+    actor: String(entry.actor ?? entry.admin ?? entry.address ?? ''),
+    timestamp: Number(entry.timestamp ?? entry.ts ?? 0),
+    details: String(entry.details ?? entry.description ?? ''),
+    tx_hash: entry.tx_hash ? String(entry.tx_hash) : undefined,
+  }));
 }
 
 // ─── Write: fund invoice ──────────────────────────────────────────────────────
@@ -962,6 +937,86 @@ export async function fundInvoice(
     throw new Error(`Simulation failed: ${sim.error}`);
   }
   return rpc.assembleTransaction(tx, sim).build();
+}
+
+// ─── Write: transfer invoice to a new freelancer address (#1493) ──────────────
+// Submitter-only; mirrors the LP transfer flow's destination-confirmation UX
+// but shares this client builder instead of building a transaction inline.
+
+export async function transferInvoice(
+  submitter: string,
+  invoice_id: bigint,
+  new_freelancer: string,
+  payer?: string
+) {
+  if (new_freelancer === submitter || new_freelancer === payer) {
+    throw new Error('Cannot transfer an invoice to the current freelancer or the payer address.');
+  }
+  const params: xdr.ScVal[] = [
+    nativeToScVal(invoice_id, { type: 'u64' }),
+    Address.fromString(new_freelancer).toScVal(),
+  ];
+  const account = await server.getAccount(submitter);
+  const tx = new TransactionBuilder(account, {
+    fee: '10000',
+    networkPassphrase: NETWORK_PASSPHRASE,
+  })
+    .addOperation(
+      Operation.invokeHostFunction({
+        func: xdr.HostFunction.hostFunctionTypeInvokeContract(
+          new xdr.InvokeContractArgs({
+            contractAddress: Address.fromString(CONTRACT_ID).toScAddress(),
+            functionName: 'transfer_invoice',
+            args: params,
+          })
+        ),
+        auth: [],
+      })
+    )
+    .setTimeout(60 * 5)
+    .build();
+
+  const sim = await server.simulateTransaction(tx);
+  if (!rpc.Api.isSimulationSuccess(sim)) {
+    throw new Error(`Simulation failed: ${sim.error}`);
+  }
+  return rpc.assembleTransaction(tx, sim).build();
+}
+
+// ─── Read: contract-suggested discount rate for a payer (#1494) ───────────────
+// Returns bps, or null on an invalid payer or a failed read -- callers should
+// treat null as "no suggestion available" rather than blocking submission.
+
+export async function getSuggestedDiscountRate(payer: string): Promise<number | null> {
+  try {
+    const params: xdr.ScVal[] = [Address.fromString(payer).toScVal()];
+    const callResult = await server.simulateTransaction(
+      buildReadTransaction(CONTRACT_ID, 'suggested_discount_rate', params)
+    );
+    if (!rpc.Api.isSimulationSuccess(callResult) || !callResult.result?.retval) return null;
+    const native = scValToNative(callResult.result.retval);
+    return native === null || native === undefined ? null : Number(native);
+  } catch {
+    return null;
+  }
+}
+
+// ─── Read: fund queue resolution for an invoice (#1492) ───────────────────────
+// Returns the approved funder's address once the queue has resolved, or null
+// while it's still open / unresolved / the invoice has no queue at all.
+
+export async function getFundQueueResolution(invoice_id: bigint): Promise<string | null> {
+  try {
+    const params: xdr.ScVal[] = [nativeToScVal(invoice_id, { type: 'u64' })];
+    const callResult = await server.simulateTransaction(
+      buildReadTransaction(CONTRACT_ID, 'get_queue_resolution', params)
+    );
+    if (!rpc.Api.isSimulationSuccess(callResult) || !callResult.result?.retval) return null;
+    const native = scValToNative(callResult.result.retval);
+    return native ?? null;
+  } catch {
+    return null;
+  }
 }
 
 // ─── Write: mark paid ─────────────────────────────────────────────────────────
@@ -1284,6 +1339,63 @@ export async function cancelInvoice(
   return { tx: finalTx };
 }
 
+/**
+ * Builds a permissionless contract call (`expire_invoice`, `auto_resolve_dispute`)
+ * that takes only an invoice id. The caller is any connected account; a real
+ * source account is required for the same reason as `cancelInvoice`.
+ */
+async function buildPermissionlessInvoiceCall(
+  caller: string,
+  method: 'expire_invoice' | 'auto_resolve_dispute',
+  invoiceId: bigint
+): Promise<{ tx: Transaction }> {
+  let account: Account;
+  try {
+    account = await server.getAccount(caller);
+  } catch (error) {
+    const raw = error instanceof Error ? error.message : String(error);
+    const isNotFound = /\b404\b|not found|unfunded|does not exist/i.test(raw);
+    const formatted = formatContractError(
+      error instanceof RpcTimeoutError
+        ? error
+        : isNotFound
+          ? new Error(`Account not found or not funded: ${caller}`)
+          : new Error(`Network unavailable: could not load account ${caller}.`)
+    );
+    throw new Error(formatted.userFriendlyMessage, { cause: error });
+  }
+
+  const contract = new Contract(CONTRACT_ID);
+  const txUrl = new TransactionBuilder(account, {
+    fee: await getInclusionFee(),
+    networkPassphrase: NETWORK_PASSPHRASE,
+  })
+    .addOperation(contract.call(method, nativeToScVal(invoiceId, { type: 'u64' })))
+    .setTimeout(60 * 5)
+    .build();
+
+  const sim = await server.simulateTransaction(txUrl);
+  if (!rpc.Api.isSimulationSuccess(sim)) {
+    throw new Error(`Simulation failed: ${'error' in sim ? sim.error : 'unknown error'}`);
+  }
+
+  const finalTx = rpc.assembleTransaction(txUrl, sim).build();
+  return { tx: finalTx };
+}
+
+/** Builds `expire_invoice` for a past-due, unfunded (Pending) invoice. */
+export async function expireInvoice(caller: string, invoiceId: bigint): Promise<{ tx: Transaction }> {
+  return buildPermissionlessInvoiceCall(caller, 'expire_invoice', invoiceId);
+}
+
+/** Builds `auto_resolve_dispute` once the contract's dispute timeout has elapsed. */
+export async function autoResolveDispute(
+  caller: string,
+  invoiceId: bigint
+): Promise<{ tx: Transaction }> {
+  return buildPermissionlessInvoiceCall(caller, 'auto_resolve_dispute', invoiceId);
+}
+
 export interface ReferralStats {
   total_invoices: number;
   total_volume: bigint;
@@ -1379,9 +1491,11 @@ export async function submitInvoiceTransaction({
   }
 
   const simulatedInvoiceId = BigInt(scValToNative(simulated.result.retval));
-  const prepared = await server.prepareTransaction(tx);
+  const prepared = rpc.assembleTransaction(tx, simulated).build();
   const signedXdr = await signTx(prepared.toXDR());
   const signedTx = TransactionBuilder.fromXDR(signedXdr, NETWORK_PASSPHRASE) as Transaction;
+  const localHash = signedTx.hash().toString('hex');
+  recordPendingTransaction({ hash: localHash, label: 'submit_invoice' });
   const sent = await server.sendTransaction(signedTx);
 
   if (!sent.hash || !sent.status) {
@@ -1393,7 +1507,10 @@ export async function submitInvoiceTransaction({
 
   // Recorded before polling so a reload during confirmation can still be
   // reconciled from network truth afterwards (#1143).
-  recordPendingTransaction({ hash: sent.hash, label: 'submit_invoice' });
+  if (sent.hash !== localHash) {
+    removePendingTransaction(localHash);
+    recordPendingTransaction({ hash: sent.hash, label: 'submit_invoice' });
+  }
 
   const finalResult = await server.pollTransaction(sent.hash, { attempts: POLL_ATTEMPTS });
   if (finalResult.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
@@ -1580,10 +1697,16 @@ export async function submitSignedTransaction({
   onStatus?: (stage: SubmissionProgress) => void;
   pendingLabel?: string;
 }): Promise<{ txHash: string }> {
-  const prepared = await server.prepareTransaction(tx);
+  const simulated = await server.simulateTransaction(tx);
+  if (!rpc.Api.isSimulationSuccess(simulated)) {
+    throw new Error('Transaction simulation failed.');
+  }
+  const prepared = rpc.assembleTransaction(tx, simulated).build();
   const signedXdr = await signTx(prepared.toXDR());
   onStatus?.('signed');
   const signedTx = TransactionBuilder.fromXDR(signedXdr, NETWORK_PASSPHRASE) as Transaction;
+  const localHash = signedTx.hash().toString('hex');
+  recordPendingTransaction({ hash: localHash, label: pendingLabel });
   const sent = await server.sendTransaction(signedTx);
 
   if (!sent.hash || !sent.status) {
@@ -1596,7 +1719,10 @@ export async function submitSignedTransaction({
   onStatus?.('submitted');
   // Recorded before polling so a reload during confirmation can still be
   // reconciled from network truth afterwards (#1143).
-  recordPendingTransaction({ hash: sent.hash, label: pendingLabel });
+  if (sent.hash !== localHash) {
+    removePendingTransaction(localHash);
+    recordPendingTransaction({ hash: sent.hash, label: pendingLabel });
+  }
   onStatus?.('confirming');
 
   const finalResult = await server.pollTransaction(sent.hash, { attempts: POLL_ATTEMPTS });
@@ -1650,32 +1776,25 @@ export async function convertInvoiceToken(
 
 // ─── Insurance Pool functions ───────────────────────────────────────────────
 
+/**
+ * Reads insurance pool info. There is no fallback: when the read fails this throws,
+ * so the UI shows an unavailable state instead of fabricated pool numbers.
+ * TODO(#1460): resolve the pool address via `get_insurance_pool` on CONTRACT_ID and call the
+ * insurance_pool contract's methods; those method names are not in this repo's bindings yet.
+ */
 export async function getInsurancePoolInfo(): Promise<InsurancePoolInfo> {
-  try {
-    const callResult = await server.simulateTransaction(
-      buildReadTransaction(CONTRACT_ID, 'get_insurance_info', [])
-    );
-    if (!rpc.Api.isSimulationSuccess(callResult) || !callResult.result?.retval) {
-      // Fallback for demo if contract method not yet deployed
-      return {
-        balance: BigInt(500000000000), // 50,000 USDC
-        enrolled_count: 12,
-        premium_rate: 50, // 0.5%
-      };
-    }
-    const native = scValToNative(callResult.result.retval);
-    return {
-      balance: BigInt(native.balance ?? 0),
-      enrolled_count: Number(native.enrolled_count ?? 0),
-      premium_rate: Number(native.premium_rate ?? 0),
-    };
-  } catch {
-    return {
-      balance: BigInt(500000000000),
-      enrolled_count: 12,
-      premium_rate: 50,
-    };
+  const callResult = await server.simulateTransaction(
+    buildReadTransaction(CONTRACT_ID, 'get_insurance_info', [])
+  );
+  if (!rpc.Api.isSimulationSuccess(callResult) || !callResult.result?.retval) {
+    throw new Error('Insurance pool info is unavailable.');
   }
+  const native = scValToNative(callResult.result.retval);
+  return {
+    balance: BigInt(native.balance ?? 0),
+    enrolled_count: Number(native.enrolled_count ?? 0),
+    premium_rate: Number(native.premium_rate ?? 0),
+  };
 }
 
 export async function getLPInsuranceStatus(lpAddress: string): Promise<boolean> {

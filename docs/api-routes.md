@@ -73,7 +73,7 @@ Saves or updates the reminder opt-in preference for a wallet address.
 
 Triggers reminder emails for active preferences. This is intended for a cron job or manual admin run.
 
-- Auth requirement: `Authorization: Bearer <CRON_SECRET>`.
+- Auth requirement: `Authorization: Bearer <CRON_SECRET>`. `CRON_SECRET` is required, with at least 32 characters, in every environment where this route is deployed (for example `openssl rand -hex 32`).
 - Rate limit: 10 requests per minute per client IP, applied after the `CRON_SECRET` check.
 - Response:
   ```json
@@ -90,6 +90,7 @@ Triggers reminder emails for active preferences. This is intended for a cron job
   }
   ```
 - Error responses:
+  - `503` (`cron_not_configured`) when `CRON_SECRET` is unset or shorter than 32 characters.
   - `401` when the bearer token does not match `CRON_SECRET`.
   - `429` when the rate limit is exceeded.
   - `200` with `{ "message": "No active preferences" }` when no reminder preferences are enabled.
@@ -341,6 +342,11 @@ curl "http://localhost:3000/api/leaderboard?type=lp&period=30d&limit=10"
   per-instance fixed window - it does not share state across serverless instances or regions, so it should be
   treated as defense-in-depth rather than a hard guarantee. If stricter enforcement becomes necessary (e.g. under
   active abuse), replace it with a shared store such as Upstash Redis.
+- The client IP is never taken from the leftmost `X-Forwarded-For` entry, which the caller controls. With
+  `TRUSTED_PROXY_HOPS=N` it is the Nth entry from the right (`0` trusts no header). Without it, Vercel deployments
+  use `x-vercel-forwarded-for` (then `x-real-ip`), which the platform sets itself, and other deployments assume one
+  proxy and use the rightmost entry (then `x-real-ip`). Requests with no trusted value share one `unknown` bucket.
+  A server reachable without a proxy should set `TRUSTED_PROXY_HOPS=0`.
 - The reminders `GET` route additionally requires `CRON_SECRET`; treat it as a privileged endpoint and keep it
   behind a scheduler rather than exposing it to end users.
 - The feedback route inherits GitHub API rate limits and returns a `429` response if the upstream API refuses the request.

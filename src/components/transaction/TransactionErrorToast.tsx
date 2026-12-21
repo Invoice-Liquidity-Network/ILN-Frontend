@@ -1,18 +1,22 @@
 import React from 'react';
+import type { TransactionFailureKind } from '@/lib/transaction-failure';
 
 export interface TransactionErrorToastProps {
   message: string;
   remediation?: string;
   technicalDetails?: string;
+  /** Failure class from describeTransactionFailure, exposed for tests and telemetry (#1297). */
+  kind?: TransactionFailureKind;
 }
 
 export function TransactionErrorToast({
   message,
   remediation,
   technicalDetails,
+  kind,
 }: TransactionErrorToastProps) {
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-2" data-failure-kind={kind}>
       <p className="text-sm opacity-90">{message}</p>
 
       {remediation && <p className="text-sm opacity-90 font-medium">{remediation}</p>}

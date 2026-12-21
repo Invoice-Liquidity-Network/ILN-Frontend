@@ -13,12 +13,10 @@ vi.mock('@/context/ToastContext', () => ({
   useToast: () => ({ addToast: addToastMock }),
 }));
 
-const maybeSingleMock = vi.fn();
-const eqMock = vi.fn(() => ({ maybeSingle: maybeSingleMock }));
-const selectMock = vi.fn(() => ({ eq: eqMock }));
-const fromMock = vi.fn(() => ({ select: selectMock }));
-vi.mock('@/lib/supabase', () => ({
-  supabase: { from: (...args: unknown[]) => fromMock(...args) },
+// The component reads only a masked preference through the reminders client (#1395).
+const fetchPreferenceMock = vi.fn();
+vi.mock('@/lib/reminders/client', () => ({
+  fetchReminderPreference: (...args: unknown[]) => fetchPreferenceMock(...args),
 }));
 
 const fetchMock = vi.fn();
@@ -28,11 +26,8 @@ describe('PayerReminderOptIn', () => {
     walletState.address = 'GADDR';
     walletState.isConnected = true;
     addToastMock.mockClear();
-    fromMock.mockClear();
-    selectMock.mockClear();
-    eqMock.mockClear();
-    maybeSingleMock.mockReset();
-    maybeSingleMock.mockResolvedValue({ data: null });
+    fetchPreferenceMock.mockReset();
+    fetchPreferenceMock.mockResolvedValue({ exists: false, enabled: false, maskedEmail: null });
     fetchMock.mockReset();
     (global as any).fetch = fetchMock;
   });
@@ -41,29 +36,35 @@ describe('PayerReminderOptIn', () => {
     walletState.isConnected = false;
     const { container } = render(<PayerReminderOptIn />);
     expect(container).toBeEmptyDOMElement();
+    expect(fetchPreferenceMock).not.toHaveBeenCalled();
   });
 
   it('shows a loading skeleton while the preference loads', () => {
-    maybeSingleMock.mockReturnValue(new Promise(() => {}));
+    fetchPreferenceMock.mockReturnValue(new Promise(() => {}));
     const { container } = render(<PayerReminderOptIn />);
     expect(container.querySelector('.animate-pulse')).toBeInTheDocument();
   });
 
-  it('populates the form from a saved preference', async () => {
-    maybeSingleMock.mockResolvedValue({ data: { email: 'me@example.com', enabled: true } });
+  it('loads the preference for the connected address through the API client', async () => {
+    fetchPreferenceMock.mockResolvedValue({ exists: false, enabled: false, maskedEmail: null });
+    render(<PayerReminderOptIn />);
+    await screen.findByPlaceholderText('your@email.com');
+    expect(fetchPreferenceMock).toHaveBeenCalledWith('GADDR');
+  });
+
+  it('shows the masked destination and enabled state for a saved preference, not the raw email', async () => {
+    fetchPreferenceMock.mockResolvedValue({ exists: true, enabled: true, maskedEmail: 'm***@example.com' });
     render(<PayerReminderOptIn />);
 
-    await waitFor(() =>
-      expect(screen.getByPlaceholderText('your@email.com')).toHaveValue('me@example.com')
-    );
+    await waitFor(() => expect(screen.getByText('m***@example.com')).toBeInTheDocument());
     expect(screen.getByText('Reminders enabled')).toBeInTheDocument();
-    expect(fromMock).toHaveBeenCalledWith('reminder_preferences');
-    expect(eqMock).toHaveBeenCalledWith('address', 'GADDR');
+    // The email input stays empty: the full address is never loaded back into the browser.
+    expect(screen.getByPlaceholderText('your@email.com')).toHaveValue('');
   });
 
   it('logs and stops loading when the preference fetch throws', async () => {
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    maybeSingleMock.mockRejectedValue(new Error('db down'));
+    fetchPreferenceMock.mockRejectedValue(new Error('db down'));
     render(<PayerReminderOptIn />);
 
     await waitFor(() => expect(screen.getByPlaceholderText('your@email.com')).toBeInTheDocument());
@@ -140,7 +141,6 @@ describe('PayerReminderOptIn', () => {
         })
       )
     );
-    // Distinct from a failed save: no error toast is shown.
     expect(addToastMock.mock.calls.some((call) => call[0]?.type === 'error')).toBe(false);
   });
 
