@@ -8,7 +8,17 @@ import {
   nativeToScVal,
   BASE_FEE,
 } from '@stellar/stellar-sdk';
-import { decodeTransactionXdr } from '../decodeTransaction';
+import { decodeAuthorizationEntry, decodeTransactionXdr } from '../decodeTransaction';
+import {
+  FIXTURE_FUNDER,
+  FIXTURE_ILN_CONTRACT,
+  FIXTURE_PAYER,
+  FIXTURE_UNKNOWN_CONTRACT,
+  FIXTURE_USDC_TOKEN,
+  FUND_INVOICE_ASSEMBLED_XDR,
+  MARK_PAID_ASSEMBLED_XDR,
+  UNEXPECTED_SUBINVOCATION_XDR,
+} from './fixtures/assembledTransactions';
 
 const SOURCE = 'GDJ4GRVMN5OS6LOT57YCT6LX532KIOVF6HRHX44WFNCD2K6JCMJPLORR';
 const CONTRACT = 'CD3TE3IAHM737P236XZL2OYU275ZKD6MN7YH7PYYAXYIGEH55OPEWYJC';
@@ -239,5 +249,82 @@ describe('decodeTransactionXdr', () => {
 
     expect(decoded).not.toBeNull();
     expect(decoded!.fee).toBe(String(BASE_FEE));
+    expect(decoded!.authorizations).toEqual([]);
+  });
+
+  describe('Soroban authorization entries (#1438)', () => {
+    it('decodes the recursive auth tree from the assembled fund_invoice fixture', () => {
+      const decoded = decodeTransactionXdr(FUND_INVOICE_ASSEMBLED_XDR);
+
+      expect(decoded).not.toBeNull();
+      expect(decoded!.authorizations).toHaveLength(1);
+
+      const root = decoded!.authorizations[0];
+      expect(root.contract).toBe(FIXTURE_ILN_CONTRACT);
+      expect(root.functionName).toBe('fund_invoice');
+      expect(root.credentials).toBe('sourceAccount');
+      expect(root.subInvocations).toHaveLength(1);
+
+      const transfer = root.subInvocations[0];
+      expect(transfer.contract).toBe(FIXTURE_USDC_TOKEN);
+      expect(transfer.functionName).toBe('transfer');
+      expect(transfer.args.map((a) => a.value)).toEqual([
+        FIXTURE_FUNDER,
+        FIXTURE_ILN_CONTRACT,
+        '10000000000',
+      ]);
+      expect(transfer.subInvocations).toEqual([]);
+    });
+
+    it('decodes the recursive auth tree from the assembled mark_paid fixture', () => {
+      const decoded = decodeTransactionXdr(MARK_PAID_ASSEMBLED_XDR);
+
+      expect(decoded).not.toBeNull();
+      expect(decoded!.authorizations).toHaveLength(1);
+
+      const root = decoded!.authorizations[0];
+      expect(root.contract).toBe(FIXTURE_ILN_CONTRACT);
+      expect(root.functionName).toBe('mark_paid');
+      expect(root.subInvocations).toHaveLength(1);
+
+      const transfer = root.subInvocations[0];
+      expect(transfer.contract).toBe(FIXTURE_USDC_TOKEN);
+      expect(transfer.functionName).toBe('transfer');
+      expect(transfer.args.map((a) => a.value)).toEqual([
+        FIXTURE_PAYER,
+        FIXTURE_ILN_CONTRACT,
+        '25000000000',
+      ]);
+    });
+
+    it('decodes multiple sub-invocations including unexpected contracts', () => {
+      const decoded = decodeTransactionXdr(UNEXPECTED_SUBINVOCATION_XDR);
+
+      expect(decoded).not.toBeNull();
+      expect(decoded!.authorizations[0].subInvocations).toHaveLength(2);
+      expect(decoded!.authorizations[0].subInvocations[0].contract).toBe(FIXTURE_USDC_TOKEN);
+      expect(decoded!.authorizations[0].subInvocations[1].contract).toBe(FIXTURE_UNKNOWN_CONTRACT);
+      expect(decoded!.authorizations[0].subInvocations[1].functionName).toBe('transfer');
+    });
+
+    it('falls back to (unable to decode) without throwing when an auth entry fails to decode', () => {
+      const brokenEntry = {
+        credentials: () => {
+          throw new Error('corrupt credentials');
+        },
+        rootInvocation: () => {
+          throw new Error('corrupt invocation');
+        },
+      } as unknown as xdr.SorobanAuthorizationEntry;
+
+      const decodedEntry = decodeAuthorizationEntry(brokenEntry);
+      expect(decodedEntry).toEqual({
+        contract: null,
+        functionName: '(unable to decode)',
+        args: [],
+        subInvocations: [],
+        decodeError: true,
+      });
+    });
   });
 });

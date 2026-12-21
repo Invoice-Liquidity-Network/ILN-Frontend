@@ -1,13 +1,21 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import TransactionPreviewModal from '../TransactionPreviewModal';
-import type { DecodedTransaction } from '@/utils/decodeTransaction';
+import { decodeTransactionXdr, type DecodedTransaction } from '@/utils/decodeTransaction';
+import {
+  FIXTURE_FUNDER,
+  FIXTURE_PAYER,
+  FUND_INVOICE_ASSEMBLED_XDR,
+  MARK_PAID_ASSEMBLED_XDR,
+  UNEXPECTED_SUBINVOCATION_XDR,
+} from '@/utils/__tests__/fixtures/assembledTransactions';
 
 const mockDecoded: DecodedTransaction = {
   sourceAccount: 'GDJ4GRVMN5OS6LOT57YCT6LX532KIOVF6HRHX44WFNCD2K6JCMJPLORR',
   fee: '100',
   networkPassphrase: null,
   transactionType: 'unknown',
+  authorizations: [],
   operations: [
     {
       contract: 'CD3TE3IAHM737P236XZL2OYU275ZKD6MN7YH7PYYAXYIGEH55OPEWYJC',
@@ -270,6 +278,144 @@ describe('TransactionPreviewModal', () => {
 
     expected.forEach((text) => {
       expect(screen.getByText(text)).toBeInTheDocument();
+    });
+  });
+
+  describe('Soroban authorization tree rendering (#1438)', () => {
+    it('renders the formatted USDC token transfer for the assembled fund_invoice fixture', () => {
+      const decoded = decodeTransactionXdr(FUND_INVOICE_ASSEMBLED_XDR);
+      expect(decoded).not.toBeNull();
+
+      render(
+        <TransactionPreviewModal
+          decoded={decoded}
+          expectedAction="fund_invoice"
+          previewContext={{
+            walletAddress: FIXTURE_FUNDER,
+            invoiceToken: { symbol: 'USDC', decimals: 7 },
+          }}
+          rawXdr={FUND_INVOICE_ASSEMBLED_XDR}
+          onConfirm={vi.fn()}
+          onCancel={vi.fn()}
+        />
+      );
+
+      expect(screen.getByText('Authorized Sub-Invocations')).toBeInTheDocument();
+      expect(
+        screen.getByText(/USDC\.transfer\(you \(GDJ4GRVM\.\.\.JPLORR\) → ILN \(CD3TE3IA\.\.\.PEWYJC\), 1,000 USDC\)/)
+      ).toBeInTheDocument();
+      expect(screen.queryByText('Unexpected contract')).not.toBeInTheDocument();
+    });
+
+    it('renders the formatted USDC token transfer for the assembled mark_paid fixture', () => {
+      const decoded = decodeTransactionXdr(MARK_PAID_ASSEMBLED_XDR);
+      expect(decoded).not.toBeNull();
+
+      render(
+        <TransactionPreviewModal
+          decoded={decoded}
+          expectedAction="mark_paid"
+          previewContext={{
+            walletAddress: FIXTURE_PAYER,
+            invoiceToken: { symbol: 'USDC', decimals: 7 },
+          }}
+          rawXdr={MARK_PAID_ASSEMBLED_XDR}
+          onConfirm={vi.fn()}
+          onCancel={vi.fn()}
+        />
+      );
+
+      expect(screen.getByText('Authorized Sub-Invocations')).toBeInTheDocument();
+      expect(
+        screen.getByText(/USDC\.transfer\(you \(GAAAAAAA\.\.\.AAAWHF\) → ILN \(CD3TE3IA\.\.\.PEWYJC\), 2,500 USDC\)/)
+      ).toBeInTheDocument();
+      expect(screen.queryByText('Unexpected contract')).not.toBeInTheDocument();
+    });
+
+    it('visually flags sub-invocations on unexpected contracts and falls back to raw units', () => {
+      const decoded = decodeTransactionXdr(UNEXPECTED_SUBINVOCATION_XDR);
+      expect(decoded).not.toBeNull();
+
+      render(
+        <TransactionPreviewModal
+          decoded={decoded}
+          expectedAction="fund_invoice"
+          previewContext={{ walletAddress: FIXTURE_FUNDER }}
+          rawXdr={UNEXPECTED_SUBINVOCATION_XDR}
+          onConfirm={vi.fn()}
+          onCancel={vi.fn()}
+        />
+      );
+
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'One or more authorized sub-invocations target an unexpected contract.'
+      );
+      expect(screen.getByText('Unexpected contract')).toBeInTheDocument();
+      expect(screen.getByText(/99999999 raw units/)).toBeInTheDocument();
+    });
+
+    it('does not crash when an authorization entry failed to decode', () => {
+      const brokenDecoded: DecodedTransaction = {
+        ...mockDecoded,
+        authorizations: [
+          {
+            contract: null,
+            functionName: '(unable to decode)',
+            args: [],
+            subInvocations: [],
+            decodeError: true,
+          },
+        ],
+      };
+
+      render(
+        <TransactionPreviewModal
+          decoded={brokenDecoded}
+          rawXdr="AAAA..."
+          onConfirm={vi.fn()}
+          onCancel={vi.fn()}
+        />
+      );
+
+      expect(screen.getByText('(unable to decode)')).toBeInTheDocument();
+      expect(screen.getByText('Unexpected contract')).toBeInTheDocument();
+    });
+
+    it('announces the authorization tree as a list and supports keyboard navigation', () => {
+      const decoded = decodeTransactionXdr(FUND_INVOICE_ASSEMBLED_XDR);
+      expect(decoded).not.toBeNull();
+
+      render(
+        <TransactionPreviewModal
+          decoded={decoded}
+          expectedAction="fund_invoice"
+          previewContext={{ walletAddress: FIXTURE_FUNDER }}
+          rawXdr={FUND_INVOICE_ASSEMBLED_XDR}
+          onConfirm={vi.fn()}
+          onCancel={vi.fn()}
+        />
+      );
+
+      const list = screen.getByRole('list', { name: 'Authorized contract sub-invocations' });
+      expect(list).toBeInTheDocument();
+
+      const items = screen.getAllByRole('listitem');
+      expect(items.length).toBe(2);
+
+      items[0].focus();
+      expect(document.activeElement).toBe(items[0]);
+
+      fireEvent.keyDown(items[0], { key: 'ArrowDown' });
+      expect(document.activeElement).toBe(items[1]);
+
+      fireEvent.keyDown(items[1], { key: 'ArrowUp' });
+      expect(document.activeElement).toBe(items[0]);
+
+      fireEvent.keyDown(items[0], { key: 'End' });
+      expect(document.activeElement).toBe(items[1]);
+
+      fireEvent.keyDown(items[1], { key: 'Home' });
+      expect(document.activeElement).toBe(items[0]);
     });
   });
 });

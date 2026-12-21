@@ -546,6 +546,15 @@
       "sign": "Firmar transacción",
       "you": "tú ({{address}})",
       "truncated": "{{value}}... ({{count}} caracteres)",
+      "auth": {
+        "title": "Subinvocaciones autorizadas",
+        "subtitle": "Tu firma también autoriza estas llamadas de contrato anidadas:",
+        "listLabel": "Subinvocaciones de contrato autorizadas",
+        "unexpectedBanner": "Una o más subinvocaciones autorizadas apuntan a un contrato inesperado. Revísalo con cuidado antes de firmar.",
+        "unexpectedContract": "Contrato inesperado",
+        "unableToDecode": "(no se pudo decodificar)",
+        "rawUnits": "{{amount}} unidades sin procesar"
+      },
       "mismatch": {
         "notDecoded": "No se pudo decodificar la transacción.",
         "unknownAction": "Acción de transacción esperada no reconocida: \"<v>{{action}}</v>\".",

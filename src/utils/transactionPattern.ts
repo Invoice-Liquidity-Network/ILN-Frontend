@@ -37,6 +37,10 @@ export interface TransactionArgumentSchema {
 export interface TransactionPreviewContext {
   walletAddress?: string;
   invoiceToken?: TokenConfig;
+  /** Additional contract IDs trusted for authorized sub-invocations. */
+  approvedContracts?: string[];
+  /** Additional token metadata keyed by contract ID for auth-tree transfer formatting. */
+  knownTokens?: Record<string, TokenConfig>;
 }
 
 export interface TransactionMismatch {

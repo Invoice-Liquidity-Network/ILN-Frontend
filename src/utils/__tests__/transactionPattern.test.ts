@@ -12,6 +12,7 @@ const fundTransaction: DecodedTransaction = {
   fee: '100',
   networkPassphrase: null,
   transactionType: 'unknown',
+  authorizations: [],
   operations: [
     {
       contract: 'CTEST',

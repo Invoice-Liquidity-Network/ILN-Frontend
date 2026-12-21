@@ -546,6 +546,15 @@
       "sign": "Sign Transaction",
       "you": "you ({{address}})",
       "truncated": "{{value}}... ({{count}} chars)",
+      "auth": {
+        "title": "Authorized Sub-Invocations",
+        "subtitle": "Your signature also authorizes these nested contract calls:",
+        "listLabel": "Authorized contract sub-invocations",
+        "unexpectedBanner": "One or more authorized sub-invocations target an unexpected contract. Review carefully before signing.",
+        "unexpectedContract": "Unexpected contract",
+        "unableToDecode": "(unable to decode)",
+        "rawUnits": "{{amount}} raw units"
+      },
       "mismatch": {
         "notDecoded": "The transaction could not be decoded.",
         "unknownAction": "Unrecognized expected transaction action \"<v>{{action}}</v>\".",

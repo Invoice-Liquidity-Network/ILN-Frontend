@@ -1,9 +1,24 @@
 import { xdr, TransactionBuilder, Address } from '@stellar/stellar-sdk';
 
+export interface DecodedArg {
+  name: string;
+  value: string;
+  type: string;
+}
+
+export interface DecodedInvocation {
+  contract: string | null;
+  functionName: string;
+  args: DecodedArg[];
+  subInvocations: DecodedInvocation[];
+  credentials?: string;
+  decodeError?: boolean;
+}
+
 export interface DecodedOperation {
   contract: string | null;
   functionName: string;
-  args: Array<{ name: string; value: string; type: string }>;
+  args: DecodedArg[];
   rawArgs: xdr.ScVal[];
 }
 
@@ -12,6 +27,7 @@ export interface DecodedTransaction {
   fee: string;
   networkPassphrase: string | null;
   operations: DecodedOperation[];
+  authorizations: DecodedInvocation[];
   transactionType: 'unknown';
 }
 
@@ -100,6 +116,116 @@ function decodeInvokeContractArgs(func: xdr.HostFunction): {
   }
 }
 
+export function decodeAuthorizedInvocation(
+  invocation: xdr.SorobanAuthorizedInvocation,
+  credentials?: string
+): DecodedInvocation {
+  try {
+    const fn = invocation.function();
+    const fnSwitch = fn.switch().name;
+
+    let contract: string | null = null;
+    let functionName: string;
+    let args: DecodedArg[] = [];
+
+    if (fnSwitch === 'sorobanAuthorizedFunctionTypeContractFn') {
+      const contractFn = fn.contractFn();
+      contract = Address.fromScAddress(contractFn.contractAddress()).toString();
+      functionName = contractFn.functionName().toString();
+      args = contractFn.args().map((arg: xdr.ScVal, i: number) => ({
+        name: `arg${i}`,
+        ...formatScVal(arg),
+      }));
+    } else {
+      functionName = fnSwitch || 'unknown';
+    }
+
+    let subInvocations: DecodedInvocation[] = [];
+    try {
+      const rawSubs = invocation.subInvocations() ?? [];
+      subInvocations = rawSubs.map((sub) => decodeAuthorizedInvocation(sub));
+    } catch {
+      subInvocations = [
+        {
+          contract: null,
+          functionName: '(unable to decode)',
+          args: [],
+          subInvocations: [],
+          decodeError: true,
+        },
+      ];
+    }
+
+    return {
+      contract,
+      functionName,
+      args,
+      subInvocations,
+      ...(credentials ? { credentials } : {}),
+    };
+  } catch {
+    return {
+      contract: null,
+      functionName: '(unable to decode)',
+      args: [],
+      subInvocations: [],
+      ...(credentials ? { credentials } : {}),
+      decodeError: true,
+    };
+  }
+}
+
+export function decodeAuthorizationEntry(
+  entry: xdr.SorobanAuthorizationEntry
+): DecodedInvocation {
+  try {
+    let credentials: string | undefined;
+    try {
+      const creds = entry.credentials();
+      const credSwitch = creds.switch().name;
+      if (credSwitch === 'sorobanCredentialsAddress') {
+        credentials = Address.fromScAddress(creds.address().address()).toString();
+      } else if (credSwitch === 'sorobanCredentialsSourceAccount') {
+        credentials = 'sourceAccount';
+      }
+    } catch {
+      // Keep decoding rootInvocation even if credentials cannot be parsed
+    }
+
+    return decodeAuthorizedInvocation(entry.rootInvocation(), credentials);
+  } catch {
+    return {
+      contract: null,
+      functionName: '(unable to decode)',
+      args: [],
+      subInvocations: [],
+      decodeError: true,
+    };
+  }
+}
+
+function decodeOperationAuthorizations(op: xdr.Operation): DecodedInvocation[] {
+  try {
+    const body = op.body();
+    if (body.switch().name !== 'invokeHostFunction') {
+      return [];
+    }
+    const invokeArgs = body.invokeHostFunctionOp();
+    const authEntries = invokeArgs.auth() ?? [];
+    return authEntries.map(decodeAuthorizationEntry);
+  } catch {
+    return [
+      {
+        contract: null,
+        functionName: '(unable to decode)',
+        args: [],
+        subInvocations: [],
+        decodeError: true,
+      },
+    ];
+  }
+}
+
 function decodeOperation(op: xdr.Operation): DecodedOperation {
   const body = op.body();
   const switchCase = body.switch().name;
@@ -153,7 +279,9 @@ export function decodeTransactionXdr(xdrBase64: string): DecodedTransaction | nu
     const transaction = txV1.tx();
     const sourceAccount = transaction.sourceAccount().toString();
     const fee = transaction.fee().toString();
-    const operations = transaction.operations().map(decodeOperation);
+    const rawOperations = transaction.operations();
+    const operations = rawOperations.map(decodeOperation);
+    const authorizations = rawOperations.flatMap(decodeOperationAuthorizations);
 
     let networkPassphrase: string | null = null;
     try {
@@ -171,6 +299,7 @@ export function decodeTransactionXdr(xdrBase64: string): DecodedTransaction | nu
       fee,
       networkPassphrase,
       operations,
+      authorizations,
       transactionType: 'unknown',
     };
   } catch {
