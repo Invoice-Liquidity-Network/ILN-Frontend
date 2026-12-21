@@ -5,6 +5,7 @@ import type { DecodedTransaction } from '@/utils/decodeTransaction';
 import {
   findTransactionPatternMismatches,
   getTransactionArgumentSchemas,
+  hasBlockingTransactionMismatch,
   type ExpectedTransactionAction,
   type TransactionArgumentSchema,
   type TransactionPreviewContext,
@@ -111,11 +112,23 @@ export default function TransactionPreviewModal({
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage;
   const dialogRef = useRef<HTMLDivElement>(null);
+  const cancelBtnRef = useRef<HTMLButtonElement>(null);
   const confirmBtnRef = useRef<HTMLButtonElement>(null);
 
+  const patternMismatches = findTransactionPatternMismatches(
+    decoded,
+    expectedAction,
+    previewContext
+  );
+  const hasBlockingMismatch = hasBlockingTransactionMismatch(patternMismatches);
+
   useEffect(() => {
-    confirmBtnRef.current?.focus();
-  }, []);
+    if (hasBlockingMismatch) {
+      cancelBtnRef.current?.focus();
+    } else {
+      confirmBtnRef.current?.focus();
+    }
+  }, [hasBlockingMismatch]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -126,8 +139,6 @@ export default function TransactionPreviewModal({
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [onCancel]);
-
-  const patternMismatches = findTransactionPatternMismatches(decoded, expectedAction);
 
   return (
     <div
@@ -183,6 +194,11 @@ export default function TransactionPreviewModal({
                     </li>
                   ))}
                 </ul>
+                {hasBlockingMismatch && (
+                  <p className="mt-2 text-xs font-semibold text-on-error-container">
+                    {t('moneyFlows.preview.blockingNotice')}
+                  </p>
+                )}
               </div>
             </div>
           )}
@@ -234,29 +250,31 @@ export default function TransactionPreviewModal({
                       key={i}
                       className="rounded-xl border border-outline-variant/20 bg-surface-container-low p-4 space-y-3"
                     >
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="bg-primary/10 text-primary px-2 py-0.5 rounded text-xs font-bold">
                           #{i + 1}
                         </span>
                         <span translate="no" className="font-bold text-sm text-on-surface">
                           {op.functionName}
                         </span>
-                      </div>
-
-                      {op.contract && (
-                        <div className="flex items-start gap-2 text-xs">
-                          <span className="text-on-surface-variant shrink-0">
-                            {t('moneyFlows.preview.contract')}
-                          </span>
+                        {op.contract && (
                           <span
-                            translate="no"
-                            className="font-mono text-on-surface break-all"
-                            title={op.contract}
+                            className="inline-flex items-center gap-1 rounded-md bg-surface-variant/40 px-2 py-0.5 text-xs"
+                            data-testid="operation-target-contract"
                           >
-                            {truncateAddress(op.contract)}
+                            <span className="text-on-surface-variant shrink-0">
+                              {t('moneyFlows.preview.contract')}
+                            </span>
+                            <span
+                              translate="no"
+                              className="font-mono text-on-surface break-all"
+                              title={op.contract}
+                            >
+                              {truncateAddress(op.contract)}
+                            </span>
                           </span>
-                        </div>
-                      )}
+                        )}
+                      </div>
 
                       {op.args.length > 0 && (
                         <div className="space-y-1.5">
@@ -341,6 +359,7 @@ export default function TransactionPreviewModal({
 
         <div className="sticky bottom-0 flex justify-end gap-3 border-t border-outline-variant/10 bg-surface-container-low px-6 py-4">
           <button
+            ref={cancelBtnRef}
             onClick={onCancel}
             className="rounded-xl px-5 py-2.5 text-sm font-bold text-on-surface-variant transition-colors hover:bg-surface-variant/50"
           >
@@ -348,8 +367,12 @@ export default function TransactionPreviewModal({
           </button>
           <button
             ref={confirmBtnRef}
-            onClick={onConfirm}
-            className="inline-flex items-center gap-2 rounded-xl bg-primary px-6 py-2.5 text-sm font-bold text-on-primary transition-colors hover:bg-primary/90"
+            onClick={() => {
+              if (!hasBlockingMismatch) onConfirm();
+            }}
+            disabled={hasBlockingMismatch}
+            aria-disabled={hasBlockingMismatch}
+            className="inline-flex items-center gap-2 rounded-xl bg-primary px-6 py-2.5 text-sm font-bold text-on-primary transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <span className="material-symbols-outlined text-[18px]">check</span>
             {t('moneyFlows.preview.sign')}

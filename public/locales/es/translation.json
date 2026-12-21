@@ -531,6 +531,7 @@
       "cancelTransaction": "Cancelar transacción",
       "suspicious": "Se detectó un patrón de transacción sospechoso",
       "suspiciousBody": "Este contenido no coincide con la acción esperada <v>{{action}}</v>. No firmes salvo que entiendas cada diferencia.",
+      "blockingNotice": "La firma está bloqueada porque el contrato de destino o los parámetros de aprobación del token no coinciden con el contrato esperado de ILN.",
       "undecodedTitle": "No se pudo decodificar la transacción",
       "undecodedBody": "No se pudo decodificar el contenido de la transacción. Puede indicar un formato inesperado. Revísalo con cuidado antes de firmar.",
       "sourceAccount": "Cuenta de origen:",
@@ -552,7 +553,11 @@
         "operationCount": "Se esperaba una operación <v>{{expected}}</v>, pero se encontraron {{found}} operaciones.",
         "noContract": "Se esperaba una invocación de contrato, pero no se decodificó ninguna dirección de destino.",
         "wrongFunction": "Se esperaba <v>{{expected}}</v>, pero el contenido llama a <v>{{actual}}</v>.",
-        "wrongArguments": "Se esperaban argumentos (<v>{{expected}}</v>), pero se encontraron (<v>{{actual}}</v>)."
+        "wrongArguments": "Se esperaban argumentos (<v>{{expected}}</v>), pero se encontraron (<v>{{actual}}</v>).",
+        "wrongContract": "Se esperaba el contrato de destino <v>{{expected}}</v>, pero el contenido apunta a <v>{{actual}}</v>.",
+        "unapprovedToken": "El contrato del token <v>{{actual}}</v> no está en la lista de tokens aprobados de ILN.",
+        "wrongSpender": "Se esperaba que el autorizado a gastar fuera <v>{{expected}}</v>, pero el contenido autoriza a <v>{{actual}}</v>.",
+        "wrongOwner": "Se esperaba que el propietario fuera <v>{{expected}}</v> (tu cartera conectada), pero el contenido indica <v>{{actual}}</v>."
       },
       "args": {
         "Invoice ID": "ID de factura",

@@ -18,6 +18,15 @@ The **ILN-Frontend** web application interacts with Soroban smart contracts, dec
 
 - **Common Wallet Interface**: All wallet providers (Freighter and WalletConnect v2) conform strictly to the unified `WalletContextType` interface.
 - **Transaction Preview Hardening**: Every transaction XDR is inspected and validated before forwarding to wallet signers.
+- **Target Contract & Spender Pinning (Warn vs Block Policy, #1437)**:
+  - `findTransactionPatternMismatches()` accepts an explicit, deterministic context (`{ walletAddress, invoiceContractId, governanceContractId, approvedTokenIds }`) and verifies the decoded contract address and exact `Address.fromScVal` arguments before signing.
+  - **Hard-block (`blocking: true`)**: Signing is **disabled** in `TransactionPreviewModal` (and initial focus moves to **Cancel**) whenever:
+    1. An invoice action targets a contract other than `CONTRACT_ID`.
+    2. A governance action targets a contract other than `GOVERNANCE_CONTRACT_ID`.
+    3. A token `approve` targets a contract outside the approved token list.
+    4. A token `approve` specifies a `spender` other than `CONTRACT_ID` or an `owner` other than the connected wallet.
+    These checks have zero legitimate override cases and directly prevent look-alike contract spoofing and malicious token-allowance drains.
+  - **Advisory warning (`blocking: false`)**: Shape/arity warnings (e.g., unexpected argument types or function names when no target/spender violation is present) continue to render a prominent alert banner without silently breaking forward-compatible contract upgrades.
 - **Provider Security Checklist**:
   - [x] WalletConnect stub removed from production code (#1464); the option stays disabled until a real SDK adapter ships (see `docs/walletconnect-integration-design.md`).
   - [x] Build guard rejects `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` in production builds while no real adapter exists.

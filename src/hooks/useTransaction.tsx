@@ -4,7 +4,7 @@ import { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { Transaction } from '@stellar/stellar-sdk';
-import { submitSignedTransaction, TransactionTimeoutError } from '@/utils/soroban';
+import { getApprovedTokenIds, submitSignedTransaction, TransactionTimeoutError } from '@/utils/soroban';
 import { useToast } from '@/context/ToastContext';
 import { useWallet } from '@/context/WalletContext';
 import { notifyTxSuccess } from '@/utils/txEvents';
@@ -27,14 +27,21 @@ import { GovernanceTxError, type GovernanceTxErrorCode } from '@/lib/governance-
 import { useTransactionPreview } from './useTransactionPreview';
 import type { ExpectedTransactionAction } from '@/utils/transactionPattern';
 import type { TokenConfig } from '@/utils/formatTokenAmount';
-import { NETWORK_NAME } from '@/constants';
+import {
+  CONTRACT_ID,
+  GOVERNANCE_CONTRACT_ID,
+  NETWORK_NAME,
+  TESTNET_EURC_TOKEN_ID,
+  TESTNET_USDC_TOKEN_ID,
+  TESTNET_XLM_TOKEN_ID,
+} from '@/constants';
 import { normalizeWalletNetwork } from '@/utils/network';
 import { governanceKeys, invoiceKeys, walletKeys } from './queries/keys';
 
 type SignTxFn = (
   txXdr: string,
   expectedAction?: ExpectedTransactionAction,
-  previewContext?: { invoiceToken?: TokenConfig }
+  previewContext?: { invoiceToken?: TokenConfig; approvedTokenIds?: readonly string[] }
 ) => Promise<string>;
 
 type TransactionOperation<T> = (signTx: SignTxFn) => Promise<T>;
@@ -227,12 +234,28 @@ export function useTransaction(): UseTransactionResult {
     async (
       txXdr: string,
       expectedAction?: ExpectedTransactionAction,
-      previewContext?: { invoiceToken?: TokenConfig }
+      previewContext?: { invoiceToken?: TokenConfig; approvedTokenIds?: readonly string[] }
     ) => {
+      let approvedTokenIds = previewContext?.approvedTokenIds;
+      if (expectedAction === 'approve' && approvedTokenIds === undefined) {
+        try {
+          if (typeof getApprovedTokenIds === 'function') {
+            approvedTokenIds = await getApprovedTokenIds();
+          } else {
+            approvedTokenIds = [TESTNET_USDC_TOKEN_ID, TESTNET_EURC_TOKEN_ID, TESTNET_XLM_TOKEN_ID];
+          }
+        } catch {
+          approvedTokenIds = [TESTNET_USDC_TOKEN_ID, TESTNET_EURC_TOKEN_ID, TESTNET_XLM_TOKEN_ID];
+        }
+      }
+
       try {
         await requestPreview(txXdr, expectedAction, {
           walletAddress: address ?? undefined,
           invoiceToken: previewContext?.invoiceToken,
+          invoiceContractId: CONTRACT_ID,
+          governanceContractId: GOVERNANCE_CONTRACT_ID,
+          approvedTokenIds,
         });
       } catch (err: any) {
         const message = err?.message || String(err || 'Transaction cancelled');

@@ -1,7 +1,15 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import {
+  Account,
+  Address,
+  Contract,
+  Networks,
+  TransactionBuilder,
+  nativeToScVal,
+} from '@stellar/stellar-sdk';
 import TransactionPreviewModal from '../TransactionPreviewModal';
-import type { DecodedTransaction } from '@/utils/decodeTransaction';
+import { decodeTransactionXdr, type DecodedTransaction } from '@/utils/decodeTransaction';
 
 const mockDecoded: DecodedTransaction = {
   sourceAccount: 'GDJ4GRVMN5OS6LOT57YCT6LX532KIOVF6HRHX44WFNCD2K6JCMJPLORR',
@@ -271,5 +279,94 @@ describe('TransactionPreviewModal', () => {
     expected.forEach((text) => {
       expect(screen.getByText(text)).toBeInTheDocument();
     });
+  });
+
+  it('displays the target contract next to the function name', () => {
+    render(
+      <TransactionPreviewModal
+        decoded={mockDecoded}
+        expectedAction="fund_invoice"
+        rawXdr="AAAA..."
+        onConfirm={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    );
+
+    const fnName = screen.getByText('fund_invoice');
+    const contractBadge = screen.getByTestId('operation-target-contract');
+    expect(fnName.parentElement).toContainElement(contractBadge);
+    expect(contractBadge).toHaveTextContent('CD3TE3IA...PEWYJC');
+  });
+
+  it('blocks Sign Transaction when a real fund_invoice XDR targets a swapped contract', () => {
+    const wallet = 'GDJ4GRVMN5OS6LOT57YCT6LX532KIOVF6HRHX44WFNCD2K6JCMJPLORR';
+    const expectedContract = 'CD3TE3IAHM737P236XZL2OYU275ZKD6MN7YH7PYYAXYIGEH55OPEWYJC';
+    const spoofedContract = 'CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM';
+
+    const tx = new TransactionBuilder(new Account(wallet, '100'), {
+      fee: '100',
+      networkPassphrase: Networks.TESTNET,
+    })
+      .addOperation(
+        new Contract(spoofedContract).call(
+          'fund_invoice',
+          Address.fromString(wallet).toScVal(),
+          nativeToScVal(42n, { type: 'u64' }),
+          nativeToScVal(10_000_000n, { type: 'i128' })
+        )
+      )
+      .setTimeout(30)
+      .build();
+
+    const rawXdr = tx.toXDR();
+    const decoded = decodeTransactionXdr(rawXdr);
+    const onConfirm = vi.fn();
+
+    render(
+      <TransactionPreviewModal
+        decoded={decoded}
+        expectedAction="fund_invoice"
+        previewContext={{
+          walletAddress: wallet,
+          invoiceContractId: expectedContract,
+        }}
+        rawXdr={rawXdr}
+        onConfirm={onConfirm}
+        onCancel={vi.fn()}
+      />
+    );
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      `Expected target contract ${expectedContract}, but the payload targets ${spoofedContract}.`
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Signing is blocked because the target contract or token approval parameters do not match the expected ILN contract.'
+    );
+
+    const signBtn = screen.getByRole('button', { name: /sign transaction/i });
+    expect(signBtn).toBeDisabled();
+    fireEvent.click(signBtn);
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it('keeps Sign Transaction enabled for advisory-only shape warnings without a blocking target violation', () => {
+    const onConfirm = vi.fn();
+    render(
+      <TransactionPreviewModal
+        decoded={mockDecoded}
+        expectedAction="cast_vote"
+        rawXdr="AAAA..."
+        onConfirm={onConfirm}
+        onCancel={vi.fn()}
+      />
+    );
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Expected cast_vote, but the payload calls fund_invoice'
+    );
+    const signBtn = screen.getByRole('button', { name: /sign transaction/i });
+    expect(signBtn).not.toBeDisabled();
+    fireEvent.click(signBtn);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 });
