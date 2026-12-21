@@ -48,10 +48,17 @@ vi.mock('@/hooks/useApprovedTokens', () => ({
   }),
 }));
 
-vi.mock('@/utils/soroban', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/utils/soroban')>();
-  return { ...actual, convertInvoiceToken: vi.fn().mockResolvedValue('mock-tx') };
-});
+vi.mock('@/utils/soroban', () => ({
+  convertInvoiceToken: vi.fn().mockResolvedValue('mock-tx'),
+  previewTokenConversion: vi.fn().mockResolvedValue({
+    invoiceId: 5n,
+    currentToken: USDC,
+    proposedToken: EURC,
+    eligible: true,
+    destinationDecimals: 7,
+    faceValue: 1_000_000n,
+  }),
+}));
 
 vi.mock('@stellar/stellar-sdk', () => ({
   TransactionBuilder: vi.fn(),
@@ -143,7 +150,7 @@ describe('ChangeInvoiceTokenModal', () => {
     renderModal();
     // Select EURC (different from the pre-selected USDC)
     selectToken('EURC');
-    expect(screen.getByTestId('confirm-change-token')).not.toBeDisabled();
+    await waitFor(() => expect(screen.getByTestId('confirm-change-token')).not.toBeDisabled());
   });
 
   it('calls execute and invokes onSuccess with new token on submit', async () => {
@@ -152,6 +159,7 @@ describe('ChangeInvoiceTokenModal', () => {
     renderModal({}, onSuccess);
 
     selectToken('EURC');
+    await waitFor(() => expect(screen.getByTestId('confirm-change-token')).not.toBeDisabled());
     fireEvent.click(screen.getByTestId('confirm-change-token'));
 
     await waitFor(() => expect(onSuccess).toHaveBeenCalledWith(EURC));
@@ -163,6 +171,7 @@ describe('ChangeInvoiceTokenModal', () => {
     renderModal({}, onSuccess);
 
     selectToken('EURC');
+    await waitFor(() => expect(screen.getByTestId('confirm-change-token')).not.toBeDisabled());
     fireEvent.click(screen.getByTestId('confirm-change-token'));
 
     await waitFor(() => expect(mockExecute).toHaveBeenCalled());
@@ -188,6 +197,7 @@ describe('ChangeInvoiceTokenModal', () => {
     renderModal();
 
     selectToken('EURC');
+    await waitFor(() => expect(screen.getByTestId('confirm-change-token')).not.toBeDisabled());
     fireEvent.click(screen.getByTestId('confirm-change-token'));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/User rejected transaction/i);

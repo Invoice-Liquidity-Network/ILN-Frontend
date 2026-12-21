@@ -7,6 +7,7 @@ export type ExpectedTransactionAction =
   | 'cancel_invoice'
   | 'cast_vote'
   | 'claim_default'
+  | 'convert_invoice_token'
   | 'create_proposal'
   | 'execute_proposal'
   | 'dispute_invoice'
@@ -68,6 +69,17 @@ const EXPECTED_TRANSACTION_SHAPES: Record<ExpectedTransactionAction, Transaction
       [
         { name: 'Funder', kind: 'account' },
         { name: 'Invoice ID', kind: 'invoiceId' },
+      ],
+    ],
+  },
+  convert_invoice_token: {
+    functionName: 'convert_invoice_token',
+    argumentTypeVariants: [['address', 'u64', 'address']],
+    argumentSchemas: [
+      [
+        { name: 'Freelancer', kind: 'account' },
+        { name: 'Invoice ID', kind: 'invoiceId' },
+        { name: 'New token', kind: 'account' },
       ],
     ],
   },

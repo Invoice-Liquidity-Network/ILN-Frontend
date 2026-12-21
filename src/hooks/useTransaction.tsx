@@ -124,6 +124,7 @@ const DEFAULT_INVALIDATION_KEYS: Record<ExpectedTransactionAction, readonly Quer
   cancel_invoice: [invoiceKeys.all],
   cast_vote: [governanceKeys.all],
   claim_default: [invoiceKeys.all, walletKeys.all],
+  convert_invoice_token: [invoiceKeys.all],
   create_proposal: [governanceKeys.all],
   execute_proposal: [governanceKeys.all],
   dispute_invoice: [invoiceKeys.all],

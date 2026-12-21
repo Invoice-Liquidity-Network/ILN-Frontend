@@ -36,6 +36,7 @@ function findTransactionPatternMismatches(...args: Parameters<typeof findMismatc
 describe('findTransactionPatternMismatches', () => {
   it.each([
     ['claim_default', ['address', 'u64']],
+    ['convert_invoice_token', ['address', 'u64', 'address']],
     ['appeal_default', ['u64', 'bytes']],
   ] as const)('accepts the %s contract payload shape', (action, types) => {
     const decoded: DecodedTransaction = {
@@ -62,6 +63,7 @@ describe('findTransactionPatternMismatches', () => {
       'cancel_invoice',
       'cast_vote',
       'claim_default',
+      'convert_invoice_token',
       'create_proposal',
       'execute_proposal',
       'dispute_invoice',

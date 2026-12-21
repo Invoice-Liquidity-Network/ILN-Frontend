@@ -1749,12 +1749,86 @@ export async function submitSignedTransaction({
   return { txHash: sent.hash };
 }
 
+export interface TokenConversionPreview {
+  invoiceId: bigint;
+  currentToken: string;
+  proposedToken: string;
+  eligible: boolean;
+  destinationDecimals: number | null;
+  faceValue: bigint;
+}
+
+function parseOptionalDecimals(value: unknown): number | null {
+  if (value === null || value === undefined) return null;
+  if (Array.isArray(value)) {
+    return value.length > 0 ? parseOptionalDecimals(value[0]) : null;
+  }
+  const parsed = typeof value === 'bigint' ? Number(value) : Number(value);
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : null;
+}
+
+function parseBigIntField(value: unknown, fallback: bigint): bigint {
+  if (typeof value === 'bigint') return value;
+  if (typeof value === 'number' && Number.isFinite(value)) return BigInt(Math.trunc(value));
+  if (typeof value === 'string' && value.trim() !== '') {
+    try {
+      return BigInt(value);
+    } catch {
+      return fallback;
+    }
+  }
+  return fallback;
+}
+
+/**
+ * Read-only, permissionless preview of converting an invoice to a new token.
+ * Calls `preview_token_conversion(invoice_id: u64, new_token: Address)` and
+ * defensively parses the contract's `ConversionPreview` struct.
+ */
+export async function previewTokenConversion(
+  invoice_id: bigint,
+  new_token: string
+): Promise<TokenConversionPreview> {
+  const params: xdr.ScVal[] = [
+    nativeToScVal(invoice_id, { type: 'u64' }),
+    Address.fromString(new_token).toScVal(),
+  ];
+  const callResult = await server.simulateTransaction(
+    buildReadTransaction(CONTRACT_ID, 'preview_token_conversion', params)
+  );
+  if (!rpc.Api.isSimulationSuccess(callResult) || !callResult.result?.retval) {
+    const detail = 'error' in callResult && callResult.error ? `: ${callResult.error}` : '';
+    throw new Error(`Failed to preview token conversion${detail}`);
+  }
+
+  const raw = scValToNative(callResult.result.retval);
+  if (!raw || typeof raw !== 'object') {
+    throw new Error('Invalid token conversion preview payload');
+  }
+  const record = raw as Record<string, unknown>;
+  const destinationDecimals = parseOptionalDecimals(
+    record.destination_decimals ?? record.destinationDecimals
+  );
+  const eligible =
+    typeof record.eligible === 'boolean' ? record.eligible : destinationDecimals !== null;
+
+  return {
+    invoiceId: parseBigIntField(record.invoice_id ?? record.invoiceId, invoice_id),
+    currentToken: String(record.current_token ?? record.currentToken ?? ''),
+    proposedToken: String(record.proposed_token ?? record.proposedToken ?? new_token),
+    eligible,
+    destinationDecimals,
+    faceValue: parseBigIntField(record.face_value ?? record.faceValue, 0n),
+  };
+}
+
 export async function convertInvoiceToken(
   freelancer: string,
   invoice_id: bigint,
   new_token: string
 ) {
   const params: xdr.ScVal[] = [
+    Address.fromString(freelancer).toScVal(),
     nativeToScVal(invoice_id, { type: 'u64' }),
     Address.fromString(new_token).toScVal(),
   ];
