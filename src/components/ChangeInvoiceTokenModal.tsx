@@ -4,6 +4,7 @@ import { useId, useState } from 'react';
 import Dialog from '@/components/ui/Dialog';
 import { useWallet } from '@/context/WalletContext';
 import { useTransaction } from '@/hooks/useTransaction';
+import { buildMoneyFlowOperationKey } from '@/lib/pending-transactions';
 import { useApprovedTokens } from '@/hooks/useApprovedTokens';
 import TokenSelector from '@/components/TokenSelector';
 import type { Invoice } from '@/utils/soroban';
@@ -34,8 +35,25 @@ export default function ChangeInvoiceTokenModal({
     setError(null);
     try {
       const { convertInvoiceToken } = await import('@/utils/soroban');
+      const convertOpKey = buildMoneyFlowOperationKey(
+        'convert_invoice_token',
+        invoice.id,
+        address,
+        selectedToken
+      );
       const tx = await convertInvoiceToken(address, invoice.id, selectedToken);
-      const txHash = await execute(tx, 'Convert invoice token');
+      const txResult = await execute(tx, {
+        operationKey: convertOpKey,
+        title: 'Convert invoice token',
+      });
+      const txHash =
+        typeof txResult === 'string'
+          ? txResult
+          : txResult && typeof txResult === 'object' && 'ok' in txResult
+            ? txResult.ok
+              ? txResult.result
+              : null
+            : null;
       if (txHash) {
         onSuccess(selectedToken);
         onClose();

@@ -13,6 +13,7 @@ import {
   preflightInvoiceState,
 } from '@/utils/soroban';
 import { hashEvidence } from '@/utils/evidence';
+import { buildMoneyFlowOperationKey } from '@/lib/pending-transactions';
 
 interface DisputeInvoiceModalProps {
   invoice: Invoice;
@@ -42,13 +43,22 @@ export default function DisputeInvoiceModal({
 
     try {
       await preflightInvoiceState(invoice);
+      const operationKey = buildMoneyFlowOperationKey('dispute_invoice', invoice.id, address);
       const tx = await disputeInvoice(address, invoice.id, reasonHash);
-      const result = await execute(tx, {
+      const txResult = await execute(tx, {
         expectedAction: 'dispute_invoice',
+        operationKey,
         title: t('moneyFlows.dispute.action'),
       });
-      if (result.ok) {
-        const txHash = result.result;
+      const txHash =
+        typeof txResult === 'string'
+          ? txResult
+          : txResult && typeof txResult === 'object' && 'ok' in txResult
+            ? txResult.ok
+              ? txResult.result
+              : null
+            : null;
+      if (txHash) {
         addToast({
           type: 'success',
           title: t('moneyFlows.dispute.successTitle'),

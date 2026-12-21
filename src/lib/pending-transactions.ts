@@ -95,6 +95,52 @@ function safeStorage(storage?: StorageLike): StorageLike | null {
 }
 
 /**
+ * Build a canonical pending-transaction operation key for invoice money flows (#1447).
+ * Format: `<action>:<invoiceId>:<address>` (or `<action>:<invoiceId>:<address>:<amount>`).
+ */
+export function buildMoneyFlowOperationKey(
+  action: string,
+  invoiceId: bigint | number | string,
+  address: string,
+  amount?: bigint | number | string
+): string {
+  const base = `${action.trim()}:${invoiceId.toString()}:${address.trim()}`;
+  return amount !== undefined ? `${base}:${amount.toString()}` : base;
+}
+
+/**
+ * Build a canonical pending-transaction operation key for token approvals (#1447).
+ * Keyed on `(token, spender, owner)` (plus optional `amount`), never on the invoice ID,
+ * so approvals for different invoices in the same token do not block each other.
+ */
+export function buildApprovalOperationKey(input: {
+  tokenId: string;
+  spender: string;
+  owner: string;
+  amount?: bigint | number | string;
+}): string {
+  const base = `approve:${input.tokenId.trim()}:${input.spender.trim()}:${input.owner.trim()}`;
+  return input.amount !== undefined ? `${base}:${input.amount.toString()}` : base;
+}
+
+/**
+ * Build a canonical pending-transaction operation key for single or batch invoice
+ * submissions before an on-chain invoice ID exists (#1447).
+ */
+export function buildSubmitInvoiceOperationKey(input: {
+  freelancer: string;
+  payer: string;
+  amount: bigint | number | string;
+  dueDate: bigint | number | string;
+  token: string;
+  batchIndex?: number;
+}): string {
+  const prefix = input.batchIndex !== undefined ? 'batch_submit_invoice' : 'submit_invoice';
+  const suffix = input.batchIndex !== undefined ? `:${input.batchIndex}` : '';
+  return `${prefix}:${input.freelancer.trim()}:${input.payer.trim()}:${input.amount.toString()}:${input.dueDate.toString()}:${input.token.trim()}${suffix}`;
+}
+
+/**
  * Normalize or derive the canonical operation key for idempotency checks (#1287).
  *
  * Returns `null` only when neither `operationKey` nor `label` is supplied, so

@@ -2,6 +2,10 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import MarkPaidButton from '../MarkPaidButton';
 import type { Invoice } from '@/utils/soroban';
+import {
+  buildMoneyFlowOperationKey,
+  DuplicatePendingOperationError,
+} from '@/lib/pending-transactions';
 
 const execute = vi.fn();
 const addToast = vi.fn(() => 'toast-1');
@@ -81,9 +85,35 @@ describe('MarkPaidButton (#12)', () => {
     fireEvent.click(screen.getByRole('button', { name: /confirm payment/i }));
 
     await waitFor(() => expect(markPaid).toHaveBeenCalledWith(PAYER, 5n, 1000n));
-    expect(execute).toHaveBeenCalled();
+    expect(execute).toHaveBeenCalledWith(
+      { tx: 'built' },
+      expect.objectContaining({
+        expectedAction: 'mark_paid',
+        operationKey: buildMoneyFlowOperationKey('mark_paid', 5n, PAYER, 1000n),
+      })
+    );
     await waitFor(() =>
       expect(onPaid).toHaveBeenCalledWith(expect.objectContaining({ status: 'Paid' }))
     );
+  });
+
+  it('blocks duplicate mark_paid after reload when a pending transaction exists (#1447)', async () => {
+    const opKey = buildMoneyFlowOperationKey('mark_paid', 5n, PAYER, 1000n);
+    markPaid.mockResolvedValue({ tx: 'built' });
+    execute.mockRejectedValue(new DuplicatePendingOperationError(opKey, 'c'.repeat(64)));
+    const onPaid = vi.fn();
+
+    render(<MarkPaidButton invoice={invoice()} walletAddress={PAYER} onPaid={onPaid} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /mark paid/i }));
+    fireEvent.click(screen.getByRole('button', { name: /confirm payment/i }));
+
+    await waitFor(() =>
+      expect(execute).toHaveBeenCalledWith(
+        { tx: 'built' },
+        expect.objectContaining({ expectedAction: 'mark_paid', operationKey: opKey })
+      )
+    );
+    expect(onPaid).not.toHaveBeenCalled();
   });
 });

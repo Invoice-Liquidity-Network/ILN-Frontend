@@ -18,6 +18,10 @@ import TokenSelector, { TokenAmount } from '../components/TokenSelector';
 import FieldTooltip from './FieldTooltip';
 import { useWallet } from '@/context/WalletContext';
 import { useTransaction } from '@/hooks/useTransaction';
+import {
+  buildSubmitInvoiceOperationKey,
+  DuplicatePendingOperationError,
+} from '@/lib/pending-transactions';
 import { useApprovedTokens } from '@/hooks/useApprovedTokens';
 import { useProtocolCaps } from '@/hooks/useProtocolCaps';
 import useAddressBook from '@/hooks/useAddressBook';
@@ -387,27 +391,46 @@ export default function SubmitInvoiceForm({ initialValues, prefillId }: SubmitIn
     setSubmittedInvoiceId(null);
     setSubmittedInvoiceIdPending(false);
 
-    const result = await execute(
-      async (signTx) =>
-        submitInvoiceTransaction({
-          freelancer: address,
-          payer: form.payer.trim(),
-          amount,
-          dueDate,
-          discountRate,
-          signTx,
-          token: selectedToken.contractId,
-          referralCode: canonicalReferralCode ?? undefined,
-        }),
-      {
-        expectedAction: 'submit_invoice',
-        invoiceToken: selectedToken,
-        title: 'Submitting invoice to Stellar testnet...',
-        pendingMessage: 'Waiting for wallet signature...',
-        successTitle: 'Invoice submitted',
-        successMessage: `Invoice is now live on ${NETWORK_NAME}.`,
+    const submitOperationKey = buildSubmitInvoiceOperationKey({
+      freelancer: address,
+      payer: form.payer.trim(),
+      amount,
+      dueDate,
+      token: selectedToken.contractId,
+    });
+
+    let result;
+    try {
+      result = await execute(
+        async (signTx) =>
+          submitInvoiceTransaction({
+            freelancer: address,
+            payer: form.payer.trim(),
+            amount,
+            dueDate,
+            discountRate,
+            signTx,
+            token: selectedToken.contractId,
+            referralCode: canonicalReferralCode ?? undefined,
+            operationKey: submitOperationKey,
+          }),
+        {
+          expectedAction: 'submit_invoice',
+          operationKey: submitOperationKey,
+          invoiceToken: selectedToken,
+          title: 'Submitting invoice to Stellar testnet...',
+          pendingMessage: 'Waiting for wallet signature...',
+          successTitle: 'Invoice submitted',
+          successMessage: `Invoice is now live on ${NETWORK_NAME}.`,
+        }
+      );
+    } catch (err) {
+      if (err instanceof DuplicatePendingOperationError) {
+        setErrors({ submit: 'A previous transaction for this invoice is still confirming' });
+        return;
       }
-    );
+      throw err;
+    }
 
     if (!result.ok) {
       let submitError = result.error ?? 'The transaction did not complete successfully.';

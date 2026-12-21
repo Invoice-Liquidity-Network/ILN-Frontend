@@ -37,6 +37,7 @@ vi.mock('@/utils/soroban', () => ({
       this.hash = hash;
     }
   },
+  getSorobanTransactionStatus: vi.fn(),
 }));
 vi.mock('@/context/ToastContext', () => ({
   useToast: () => ({ addToast: addToastMock, updateToast: updateToastMock }),

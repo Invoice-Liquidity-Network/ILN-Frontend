@@ -18,6 +18,12 @@ import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import LPDashboard from '../LPDashboard';
+import FundConfirmModal from '../FundConfirmModal';
+import {
+  buildMoneyFlowOperationKey,
+  PENDING_TRANSACTIONS_STORAGE_KEY,
+  recordPendingTransaction,
+} from '@/lib/pending-transactions';
 
 // ─── Stable mock handles ─────────────────────────────────────────────────────
 
@@ -89,6 +95,7 @@ vi.mock('../../utils/soroban', () => ({
   InvoiceStateChangedError: class InvoiceStateChangedError extends Error {},
   preflightInvoiceState: vi.fn(async (inv: unknown) => inv),
   submitSignedTransaction: (...args: unknown[]) => submitSignedTransaction(...args),
+  getSorobanTransactionStatus: vi.fn().mockResolvedValue('confirming'),
   getPayerScoresBatch: vi.fn().mockResolvedValue(new Map()),
   getFeeTiers: (...args: unknown[]) => getFeeTiers(...args),
   getMinPayerReputation: (...args: unknown[]) => getMinPayerReputation(...args),
@@ -146,6 +153,7 @@ const mockInvoice = {
 
 describe('FundConfirmModal (via LPDashboard)', () => {
   beforeEach(() => {
+    window.localStorage.removeItem(PENDING_TRANSACTIONS_STORAGE_KEY);
     addToast.mockClear();
     updateToast.mockClear();
     (useInvoices as any).mockReturnValue({
@@ -451,5 +459,44 @@ describe('FundConfirmModal (via LPDashboard)', () => {
 
     // Derives correct discount yield on invoice #7 (discount_rate 300 = 3%)
     expect(screen.getAllByText(/3\.00%/i)[0]).toBeInTheDocument();
+  });
+
+  it('blocks duplicate fund signing after reload when a pending entry exists (#1447)', async () => {
+    const walletAddress = 'GDH4NPGHGUTWQV55OKVVZNVUZ6FG6BDFGVWKJODUJPQGJTMAAGCI3KI6';
+    const pendingHash = 'b'.repeat(64);
+    const opKey = buildMoneyFlowOperationKey(
+      'fund_invoice',
+      mockInvoice.id,
+      walletAddress,
+      mockInvoice.amount
+    );
+    recordPendingTransaction({
+      hash: pendingHash,
+      operationKey: opKey,
+      label: opKey,
+      address: walletAddress,
+    });
+    getTokenAllowance.mockResolvedValue(10_000_000_000n);
+
+    render(<FundConfirmModal invoice={mockInvoice as any} onClose={vi.fn()} onSuccess={vi.fn()} />);
+    const confirmBtn = await screen.findByRole('button', { name: /fund invoice/i });
+    await waitFor(() => expect(confirmBtn).toBeEnabled());
+    fireEvent.click(confirmBtn);
+
+    await waitFor(() =>
+      expect(
+        screen.getByText('A previous transaction for this invoice is still confirming')
+      ).toBeInTheDocument()
+    );
+
+    expect(fundInvoice).not.toHaveBeenCalled();
+    expect(submitSignedTransaction).not.toHaveBeenCalled();
+    expect(addToast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'warning',
+        txHash: pendingHash,
+        action: expect.objectContaining({ label: 'Check status' }),
+      })
+    );
   });
 });

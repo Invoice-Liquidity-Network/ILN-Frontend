@@ -27,7 +27,12 @@ import {
 import { parseFundingAllocation, type FundingAllocation } from './funding-allocation';
 import { fetchNativeXlmBalance } from '@/lib/horizonClient';
 import { normalizeReferralCode } from './referrals';
-import { recordPendingTransaction, removePendingTransaction } from '@/lib/pending-transactions';
+import {
+  assertOperationNotPending,
+  buildSubmitInvoiceOperationKey,
+  recordPendingTransaction,
+  removePendingTransaction,
+} from '@/lib/pending-transactions';
 import { getRpcClient, RpcTimeoutError } from './rpc-client';
 import { formatContractError } from './contractErrorFormatter';
 import { getInclusionFee } from './fees';
@@ -1545,6 +1550,7 @@ export async function submitInvoiceTransaction({
   signTx,
   token = TESTNET_USDC_TOKEN_ID,
   referralCode = '',
+  operationKey,
 }: {
   freelancer: string;
   payer: string;
@@ -1554,6 +1560,7 @@ export async function submitInvoiceTransaction({
   signTx: (txXdr: string) => Promise<string>;
   token?: string;
   referralCode?: string;
+  operationKey?: string;
 }): Promise<SubmittedInvoiceResult> {
   const sourceAccount = await server.getAccount(freelancer);
   // submit_invoice is token-aware and always carries a `ReferralCode` — the
@@ -1590,12 +1597,28 @@ export async function submitInvoiceTransaction({
     throw new Error(`Simulation failed: ${message}`);
   }
 
+  const resolvedOperationKey =
+    operationKey?.trim() ||
+    buildSubmitInvoiceOperationKey({
+      freelancer,
+      payer,
+      amount,
+      dueDate,
+      token,
+    });
+  assertOperationNotPending(resolvedOperationKey);
+
   const simulatedInvoiceId = parseSimulatedInvoiceId(simulated.result.retval);
   const prepared = rpc.assembleTransaction(tx, simulated).build();
   const signedXdr = await signTx(prepared.toXDR());
   const signedTx = TransactionBuilder.fromXDR(signedXdr, NETWORK_PASSPHRASE) as Transaction;
   const localHash = signedTx.hash().toString('hex');
-  recordPendingTransaction({ hash: localHash, label: 'submit_invoice' });
+  recordPendingTransaction({
+    hash: localHash,
+    label: resolvedOperationKey,
+    operationKey: resolvedOperationKey,
+    address: freelancer,
+  });
   const sent = await server.sendTransaction(signedTx);
 
   if (!sent.hash || !sent.status) {
@@ -1609,7 +1632,12 @@ export async function submitInvoiceTransaction({
   // reconciled from network truth afterwards (#1143).
   if (sent.hash !== localHash) {
     removePendingTransaction(localHash);
-    recordPendingTransaction({ hash: sent.hash, label: 'submit_invoice' });
+    recordPendingTransaction({
+      hash: sent.hash,
+      label: resolvedOperationKey,
+      operationKey: resolvedOperationKey,
+      address: freelancer,
+    });
   }
 
   const finalResult = await server.pollTransaction(sent.hash, { attempts: POLL_ATTEMPTS });
@@ -1662,7 +1690,15 @@ export async function submitInvoicesBatch(
           throw new Error('Invalid invoice data');
         }
 
-        // Submit individual invoice
+        // Submit individual invoice with a per-row operation key (#1447)
+        const rowOperationKey = buildSubmitInvoiceOperationKey({
+          freelancer,
+          payer: invoice.payer,
+          amount,
+          dueDate,
+          token: invoice.tokenId,
+          batchIndex: invoiceIndex,
+        });
         const result = await submitInvoiceTransaction({
           freelancer,
           payer: invoice.payer,
@@ -1671,6 +1707,7 @@ export async function submitInvoicesBatch(
           discountRate,
           signTx,
           token: invoice.tokenId,
+          operationKey: rowOperationKey,
         });
 
         return {
@@ -1803,13 +1840,23 @@ export async function submitSignedTransaction({
   tx,
   signTx,
   onStatus,
-  pendingLabel = 'transaction',
+  pendingLabel,
+  operationKey,
+  address,
 }: {
   tx: Transaction;
   signTx: (txXdr: string) => Promise<string>;
   onStatus?: (stage: SubmissionProgress) => void;
   pendingLabel?: string;
+  operationKey?: string;
+  address?: string;
 }): Promise<{ txHash: string }> {
+  const normalizedOperationKey = operationKey?.trim() || undefined;
+  if (normalizedOperationKey) {
+    assertOperationNotPending(normalizedOperationKey);
+  }
+  const resolvedLabel = pendingLabel?.trim() || normalizedOperationKey || 'soroban_tx';
+
   const simulated = await server.simulateTransaction(tx);
   if (!rpc.Api.isSimulationSuccess(simulated)) {
     throw new Error('Transaction simulation failed.');
@@ -1819,7 +1866,12 @@ export async function submitSignedTransaction({
   onStatus?.('signed');
   const signedTx = TransactionBuilder.fromXDR(signedXdr, NETWORK_PASSPHRASE) as Transaction;
   const localHash = signedTx.hash().toString('hex');
-  recordPendingTransaction({ hash: localHash, label: pendingLabel });
+  recordPendingTransaction({
+    hash: localHash,
+    label: resolvedLabel,
+    ...(normalizedOperationKey ? { operationKey: normalizedOperationKey } : {}),
+    ...(address ? { address } : {}),
+  });
   const sent = await server.sendTransaction(signedTx);
 
   if (!sent.hash || !sent.status) {
@@ -1834,7 +1886,12 @@ export async function submitSignedTransaction({
   // reconciled from network truth afterwards (#1143).
   if (sent.hash !== localHash) {
     removePendingTransaction(localHash);
-    recordPendingTransaction({ hash: sent.hash, label: pendingLabel });
+    recordPendingTransaction({
+      hash: sent.hash,
+      label: resolvedLabel,
+      ...(normalizedOperationKey ? { operationKey: normalizedOperationKey } : {}),
+      ...(address ? { address } : {}),
+    });
   }
   onStatus?.('confirming');
 

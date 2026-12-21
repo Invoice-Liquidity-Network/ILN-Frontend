@@ -7,6 +7,7 @@ import { useTransaction } from '@/hooks/useTransaction';
 import { isContractEventStreamingActive } from '@/lib/contract-event-stream-state';
 import { invoiceKeys, QUERY_TIMINGS } from '@/hooks/queries/keys';
 import { createFinancialQueryConfig } from '@/hooks/queries/defaultConfig';
+import { buildMoneyFlowOperationKey } from '@/lib/pending-transactions';
 
 const TERMINAL_STATUSES = ['Paid', 'Defaulted', 'Cancelled', 'Expired'];
 
@@ -56,10 +57,12 @@ export function useFundInvoice() {
   return useMutation({
     mutationFn: async (invoiceId: bigint) => {
       if (!address) throw new Error('Wallet not connected');
+      const fundOpKey = buildMoneyFlowOperationKey('fund_invoice', invoiceId, address);
       const tx = await fundInvoice(address, invoiceId);
       const res = await execute(tx, {
         expectedAction: 'fund_invoice',
-        idempotencyKey: `fund:${invoiceId.toString()}:${address}`,
+        operationKey: fundOpKey,
+        idempotencyKey: fundOpKey,
       });
       if (!res.ok) throw new Error(res.error);
       return res.result;

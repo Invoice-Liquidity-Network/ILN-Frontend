@@ -1,6 +1,13 @@
 import { renderHook, act } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useTransaction } from '../useTransaction';
+import {
+  buildApprovalOperationKey,
+  buildMoneyFlowOperationKey,
+  DuplicatePendingOperationError,
+  PENDING_TRANSACTIONS_STORAGE_KEY,
+  recordPendingTransaction,
+} from '@/lib/pending-transactions';
 
 const mockAddToast = vi.fn(() => 'toast-id');
 const mockUpdateToast = vi.fn();
@@ -17,6 +24,7 @@ vi.mock('@/utils/soroban', () => ({
       this.hash = hash;
     }
   },
+  getSorobanTransactionStatus: vi.fn(),
 }));
 vi.mock('@/context/ToastContext', () => ({
   useToast: () => ({ addToast: mockAddToast, updateToast: mockUpdateToast }),
@@ -29,12 +37,13 @@ vi.mock('@/hooks/useTransactionPreview', () => ({
 }));
 
 import { useWallet } from '@/context/WalletContext';
-import { submitSignedTransaction } from '@/utils/soroban';
+import { getSorobanTransactionStatus, submitSignedTransaction } from '@/utils/soroban';
 
 const mockTx = {} as any;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  window.localStorage.removeItem(PENDING_TRANSACTIONS_STORAGE_KEY);
 });
 
 describe('useTransaction', () => {
@@ -452,5 +461,149 @@ describe('network mismatch money-moving flows', () => {
     expect((confirmed as any).result).toBe('settled-after-switch');
     expect(result.current.lifecycleStatus).toBe('confirmed');
     expect(submitSignedTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  describe('pending-operation idempotency guard (#1447)', () => {
+    const WALLET = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
+    const PENDING_HASH = 'a'.repeat(64);
+
+    beforeEach(() => {
+      vi.mocked(useWallet).mockReturnValue({
+        isConnected: true,
+        address: WALLET,
+        networkMismatch: false,
+        signTx: vi.fn().mockResolvedValue('signed-xdr'),
+      } as any);
+    });
+
+    it('rejects with DuplicatePendingOperationError before requestPreview and offers Check status reconciliation', async () => {
+      const opKey = buildMoneyFlowOperationKey('mark_paid', 42n, WALLET, 5000n);
+      recordPendingTransaction({
+        hash: PENDING_HASH,
+        operationKey: opKey,
+        label: opKey,
+        address: WALLET,
+      });
+
+      const { result } = renderHook(() => useTransaction());
+
+      let caught: unknown;
+      await act(async () => {
+        try {
+          await result.current.execute(mockTx, {
+            expectedAction: 'mark_paid',
+            operationKey: opKey,
+            title: 'Mark invoice paid',
+          });
+        } catch (err) {
+          caught = err;
+        }
+      });
+
+      expect(caught).toBeInstanceOf(DuplicatePendingOperationError);
+      expect((caught as DuplicatePendingOperationError).existingHash).toBe(PENDING_HASH);
+      expect(mockRequestPreview).not.toHaveBeenCalled();
+      expect(submitSignedTransaction).not.toHaveBeenCalled();
+      expect(result.current.error).toBe('A previous transaction for this invoice is still confirming');
+      expect(result.current.txHash).toBe(PENDING_HASH);
+
+      expect(mockAddToast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'warning',
+          txHash: PENDING_HASH,
+          action: expect.objectContaining({ label: 'Check status' }),
+        })
+      );
+
+      // Reconcile settles the pending entry; afterward the action is allowed again.
+      vi.mocked(getSorobanTransactionStatus).mockResolvedValueOnce('failed');
+      const toastArg = mockAddToast.mock.calls[0][0] as { action: { onClick: () => void } };
+      await act(async () => {
+        toastArg.action.onClick();
+        await Promise.resolve();
+      });
+
+      vi.mocked(submitSignedTransaction).mockResolvedValueOnce({ txHash: 'settled-after-reconcile' });
+      let retried: any;
+      await act(async () => {
+        retried = await result.current.execute(mockTx, {
+          expectedAction: 'mark_paid',
+          operationKey: opKey,
+          title: 'Mark invoice paid',
+        });
+      });
+
+      expect(retried.ok).toBe(true);
+      expect(retried.result).toBe('settled-after-reconcile');
+      expect(submitSignedTransaction).toHaveBeenCalledTimes(1);
+    });
+
+    it('runs wrong-network check before the pending-operation guard', async () => {
+      const opKey = buildMoneyFlowOperationKey('fund_invoice', 9n, WALLET, 1000n);
+      recordPendingTransaction({
+        hash: PENDING_HASH,
+        operationKey: opKey,
+        label: opKey,
+        address: WALLET,
+      });
+      vi.mocked(useWallet).mockReturnValue({
+        isConnected: true,
+        address: WALLET,
+        networkMismatch: true,
+        walletNetwork: 'MAINNET',
+        signTx: vi.fn(),
+      } as any);
+
+      const { result } = renderHook(() => useTransaction());
+      let outcome: any;
+      await act(async () => {
+        outcome = await result.current.execute(mockTx, {
+          expectedAction: 'fund_invoice',
+          operationKey: opKey,
+        });
+      });
+
+      expect(outcome.ok).toBe(false);
+      expect(outcome.kind).toBe('wrong-network');
+      expect(mockRequestPreview).not.toHaveBeenCalled();
+    });
+
+    it('allows approvals for different invoices in the same token without blocking each other', async () => {
+      const tokenId = 'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC';
+      const spender = 'CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC';
+      const firstApprovalKey = buildApprovalOperationKey({
+        tokenId,
+        spender,
+        owner: WALLET,
+        amount: 1000n,
+      });
+      const secondApprovalKey = buildApprovalOperationKey({
+        tokenId,
+        spender,
+        owner: WALLET,
+        amount: 2000n,
+      });
+      recordPendingTransaction({
+        hash: PENDING_HASH,
+        operationKey: firstApprovalKey,
+        label: firstApprovalKey,
+        address: WALLET,
+      });
+      vi.mocked(submitSignedTransaction).mockResolvedValueOnce({ txHash: 'approve-second-tx' });
+
+      const { result } = renderHook(() => useTransaction());
+      let outcome: any;
+      await act(async () => {
+        outcome = await result.current.execute(mockTx, {
+          expectedAction: 'approve',
+          operationKey: secondApprovalKey,
+          title: 'Approve USDC',
+        });
+      });
+
+      expect(outcome.ok).toBe(true);
+      expect(outcome.result).toBe('approve-second-tx');
+      expect(submitSignedTransaction).toHaveBeenCalledTimes(1);
+    });
   });
 });
