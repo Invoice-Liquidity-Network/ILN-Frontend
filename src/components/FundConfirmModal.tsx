@@ -11,6 +11,7 @@ import {
   getFeeTiers,
   getMinPayerReputation,
   getPayerScore,
+  getRemainingFundingAmount,
   getTokenAllowance,
   Invoice,
   InvoiceStateChangedError,
@@ -29,6 +30,36 @@ import FieldTooltip from './FieldTooltip';
 import { trackFunnelStep } from '@/lib/funnel-tracking';
 
 type FundingStep = 'approve' | 'fund';
+
+/** Format base-unit bigint into an exact plain decimal string for numeric inputs (no Number precision loss). */
+function formatBaseUnitsToInput(amount: bigint, decimals: number): string {
+  if (amount <= 0n) return '0';
+  if (decimals <= 0) return amount.toString();
+  const divisor = 10n ** BigInt(decimals);
+  const whole = amount / divisor;
+  const fraction = amount % divisor;
+  if (fraction === 0n) return whole.toString();
+  const fracStr = fraction.toString().padStart(decimals, '0').replace(/0+$/, '');
+  return `${whole.toString()}.${fracStr}`;
+}
+
+/** Parse a user decimal string into bigint base units without floating-point arithmetic. */
+function parseInputToBaseUnits(raw: string, decimals: number): bigint | null {
+  const trimmed = raw.trim().replace(/,/g, '');
+  if (!trimmed || !/^\d+(?:\.\d*)?$/.test(trimmed)) return null;
+  const [wholePart, fracPart = ''] = trimmed.split('.');
+  if (fracPart.length > decimals) return null;
+  const paddedFrac = fracPart.padEnd(decimals, '0');
+  return BigInt(wholePart || '0') * 10n ** BigInt(decimals) + BigInt(paddedFrac || '0');
+}
+
+/** Integer funding completion percentage in [0, 100] using bigint arithmetic. */
+function computeFundedPercent(amount: bigint, funded: bigint): number {
+  if (amount <= 0n) return 0;
+  if (funded >= amount) return 100;
+  if (funded <= 0n) return 0;
+  return Number((funded * 100n) / amount);
+}
 
 interface FundConfirmModalProps {
   invoice: Invoice | null;
@@ -84,6 +115,52 @@ export default function FundConfirmModal({
   const selectedInvoiceToken = invoice
     ? (tokenMap.get(invoice.token ?? defaultToken?.contractId ?? '') ?? defaultToken ?? null)
     : null;
+
+  const tokenDecimals = selectedToken?.decimals ?? selectedInvoiceToken?.decimals ?? 7;
+  const amountFunded = invoice?.amount_funded ?? 0n;
+  const remainingAmount = invoice ? getRemainingFundingAmount(invoice) : 0n;
+  const fundedPercent = invoice ? computeFundedPercent(invoice.amount, amountFunded) : 0;
+  const isPartiallyFunded =
+    !!invoice && (invoice.status === 'PartiallyFunded' || (amountFunded > 0n && remainingAmount > 0n));
+  const isFullyFunded = !!invoice && remainingAmount === 0n;
+
+  const [fundingAmountInput, setFundingAmountInput] = useState<string>(() =>
+    invoice ? formatBaseUnitsToInput(getRemainingFundingAmount(invoice), tokenDecimals) : ''
+  );
+
+  useEffect(() => {
+    if (!invoice) return;
+    setFundingAmountInput(
+      formatBaseUnitsToInput(getRemainingFundingAmount(invoice), tokenDecimals)
+    );
+  }, [invoice?.id, invoice?.amount, invoice?.amount_funded, tokenDecimals]);
+
+  const parsedFundingAmount = useMemo(
+    () => parseInputToBaseUnits(fundingAmountInput, tokenDecimals),
+    [fundingAmountInput, tokenDecimals]
+  );
+
+  const amountValidationError = useMemo(() => {
+    if (!invoice) return null;
+    if (remainingAmount <= 0n) {
+      return 'This invoice is already fully funded.';
+    }
+    if (parsedFundingAmount === null || parsedFundingAmount <= 0n) {
+      return 'Enter a valid funding amount greater than 0.';
+    }
+    if (parsedFundingAmount > remainingAmount) {
+      const formattedRemaining = selectedInvoiceToken
+        ? formatTokenAmount(remainingAmount, selectedInvoiceToken, locale)
+        : remainingAmount.toString();
+      return `Funding amount exceeds the remaining unfunded balance (${formattedRemaining}).`;
+    }
+    return null;
+  }, [invoice, locale, parsedFundingAmount, remainingAmount, selectedInvoiceToken]);
+
+  const effectiveFundingAmount =
+    parsedFundingAmount !== null && parsedFundingAmount > 0n && parsedFundingAmount <= remainingAmount
+      ? parsedFundingAmount
+      : remainingAmount;
 
   const refreshAllowance = useCallback(
     async (inv: Invoice, walletAddress: string) => {
@@ -188,25 +265,25 @@ export default function FundConfirmModal({
 
   if (!invoice) return null;
 
+  const requiredAmount = effectiveFundingAmount;
   const appliedFeeBps =
     feeStatus === 'ready' && feeTiers
-      ? effectiveFeeBps(invoice.amount, feeTiers, protocolFeeBps ?? 0)
+      ? effectiveFeeBps(requiredAmount, feeTiers, protocolFeeBps ?? 0)
       : null;
-  const appliedTier = feeTiers ? selectFeeTier(invoice.amount, feeTiers) : null;
-  const discountYield = calculateYield(invoice.amount, invoice.discount_rate);
+  const appliedTier = feeTiers ? selectFeeTier(requiredAmount, feeTiers) : null;
+  const discountYield = calculateYield(requiredAmount, invoice.discount_rate);
   const protocolFeeAmount =
     appliedFeeBps === null ? 0n : (discountYield * BigInt(appliedFeeBps)) / 10000n;
   const reputationScore = effectivePayerScore?.score;
   const belowMinReputation =
     minReputation !== null && reputationScore !== undefined && reputationScore < minReputation;
   const feeUnavailable = feeStatus === 'error';
-  const requiredAmount = invoice.amount;
   const needsApproval = allowance === null || allowance < requiredAmount;
   const currentStep: FundingStep =
     allowance !== null && allowance >= requiredAmount ? 'fund' : 'approve';
 
   const approveToken = async () => {
-    if (!address || !selectedInvoiceToken) return;
+    if (!address || !selectedInvoiceToken || amountValidationError || requiredAmount <= 0n) return;
     setFundingError(null);
     trackFunnelStep('lp_funding', 'allowance_requested', {
       token: selectedToken?.symbol || 'token',
@@ -216,14 +293,14 @@ export default function FundConfirmModal({
       async (signTx) => {
         const tx = await buildApproveTokenTransaction({
           owner: address,
-          amount: invoice.amount,
+          amount: requiredAmount,
           tokenId: selectedTokenId || invoice.token || '',
         });
         return submitSignedTransaction({ tx, signTx });
       },
       {
         expectedAction: 'approve',
-        idempotencyKey: `approve:${invoice.id.toString()}:${address}`,
+        idempotencyKey: `approve:${invoice.id.toString()}:${address}:${requiredAmount.toString()}`,
         invoiceToken: selectedToken ?? selectedInvoiceToken ?? undefined,
         title: t('moneyFlows.fund.approvingTitle', {
           symbol: selectedToken?.symbol || t('moneyFlows.common.token'),
@@ -233,7 +310,7 @@ export default function FundConfirmModal({
           symbol: selectedToken?.symbol || t('moneyFlows.common.token'),
         }),
         successMessage: t('moneyFlows.fund.approvedMessage', {
-          amount: formatTokenAmount(invoice.amount, selectedToken || selectedInvoiceToken!, locale),
+          amount: formatTokenAmount(requiredAmount, selectedToken || selectedInvoiceToken!, locale),
         }),
       }
     );
@@ -256,7 +333,7 @@ export default function FundConfirmModal({
   };
 
   const confirmFunding = async () => {
-    if (!address) return;
+    if (!address || amountValidationError || requiredAmount <= 0n) return;
     setFundingError(null);
     trackFunnelStep('lp_funding', 'deposit_sign_requested', {
       token: selectedToken?.symbol || 'token',
@@ -278,7 +355,7 @@ export default function FundConfirmModal({
 
     const result = await execute(
       async (signTx) => {
-        const tx = await fundInvoice(address, invoice.id, {
+        const tx = await fundInvoice(address, invoice.id, requiredAmount, {
           preflightedInvoice,
           requireOracleVerification: oracleEnabled ? requireOracleVerification : false,
         });
@@ -394,6 +471,87 @@ export default function FundConfirmModal({
               hint={isTokenMismatch ? '' : t('moneyFlows.fund.tokenHint')}
               error={isTokenMismatch ? t('moneyFlows.fund.currencyMismatchShort') : undefined}
             />
+
+            {(isPartiallyFunded || isFullyFunded) && (
+              <div
+                data-testid="funding-progress-banner"
+                className="rounded-xl border border-cyan-500/25 bg-cyan-500/10 p-4 space-y-2"
+              >
+                <div className="flex items-center justify-between text-sm">
+                  <span className="font-semibold text-cyan-900 dark:text-cyan-200">
+                    Funding Progress ({fundedPercent}%)
+                  </span>
+                  <span className="text-xs font-medium text-cyan-800 dark:text-cyan-300">
+                    {selectedInvoiceToken
+                      ? `${formatTokenAmount(amountFunded, selectedInvoiceToken, locale)} / ${formatTokenAmount(invoice.amount, selectedInvoiceToken, locale)}`
+                      : `${amountFunded.toString()} / ${invoice.amount.toString()} ${tokenSymbol}`}
+                  </span>
+                </div>
+                <div
+                  className="h-2 w-full rounded-full bg-cyan-200/70 dark:bg-cyan-950 overflow-hidden"
+                  role="progressbar"
+                  aria-valuenow={fundedPercent}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label="Invoice funding progress"
+                >
+                  <div
+                    className="h-full bg-cyan-600 dark:bg-cyan-400 transition-all"
+                    style={{ width: `${fundedPercent}%` }}
+                  />
+                </div>
+                <div className="flex items-center justify-between text-xs text-cyan-900/80 dark:text-cyan-200/80">
+                  <span>Remaining to fund</span>
+                  <span className="font-bold">
+                    {selectedInvoiceToken
+                      ? formatTokenAmount(remainingAmount, selectedInvoiceToken, locale)
+                      : `${remainingAmount.toString()} ${tokenSymbol}`}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label
+                  htmlFor="funding-amount-input"
+                  className="text-sm font-semibold text-on-surface"
+                >
+                  Funding Amount ({selectedToken?.symbol || tokenSymbol})
+                </label>
+                {remainingAmount > 0n && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFundingAmountInput(
+                        formatBaseUnitsToInput(remainingAmount, tokenDecimals)
+                      )
+                    }
+                    className="text-xs font-semibold text-primary hover:underline"
+                  >
+                    Max remaining:{' '}
+                    {selectedInvoiceToken
+                      ? formatTokenAmount(remainingAmount, selectedInvoiceToken, locale)
+                      : `${remainingAmount.toString()} ${tokenSymbol}`}
+                  </button>
+                )}
+              </div>
+              <input
+                id="funding-amount-input"
+                type="text"
+                inputMode="decimal"
+                value={fundingAmountInput}
+                disabled={isFullyFunded || isApproving || isFunding}
+                onChange={(e) => setFundingAmountInput(e.target.value)}
+                aria-invalid={!!amountValidationError}
+                className="w-full rounded-xl border border-outline-variant bg-surface-container-lowest px-4 py-2.5 text-base font-medium focus:border-primary focus:outline-none disabled:opacity-50"
+              />
+              {amountValidationError && (
+                <p role="alert" className="text-xs font-medium text-error">
+                  {amountValidationError}
+                </p>
+              )}
+            </div>
           </div>
 
           {fundingError && (
@@ -454,8 +612,8 @@ export default function FundConfirmModal({
                     ? t('moneyFlows.fund.checkingAllowance')
                     : t('moneyFlows.fund.authorising', {
                         amount: selectedToken
-                          ? formatTokenAmount(invoice.amount, selectedToken, locale)
-                          : `${invoice.amount.toString()} ${tokenSymbol}`,
+                          ? formatTokenAmount(requiredAmount, selectedToken, locale)
+                          : `${requiredAmount.toString()} ${tokenSymbol}`,
                       })}
                 </p>
               </div>
@@ -479,7 +637,7 @@ export default function FundConfirmModal({
 
               <div className="flex items-center gap-4">
                 <button
-                  disabled={isApproving || isCheckingAllowance}
+                  disabled={isApproving || isCheckingAllowance || !!amountValidationError || isFullyFunded}
                   onClick={approveToken}
                   className="px-8 py-4 rounded-xl font-bold text-lg bg-primary text-surface-container-lowest hover:bg-primary/90 transition-all active:scale-95 disabled:opacity-50 flex items-center justify-center gap-3 w-full"
                 >
@@ -538,7 +696,7 @@ export default function FundConfirmModal({
                   <span className="font-bold text-xl">
                     {selectedInvoiceToken ? (
                       <TokenAmount
-                        amount={formatTokenAmount(invoice.amount, selectedInvoiceToken, locale)}
+                        amount={formatTokenAmount(requiredAmount, selectedInvoiceToken, locale)}
                         token={selectedInvoiceToken}
                       />
                     ) : null}
@@ -552,7 +710,7 @@ export default function FundConfirmModal({
                     {selectedInvoiceToken ? (
                       <TokenAmount
                         amount={formatTokenAmount(
-                          invoice.amount - calculateYield(invoice.amount, invoice.discount_rate),
+                          requiredAmount - calculateYield(requiredAmount, invoice.discount_rate),
                           selectedInvoiceToken,
                           locale
                         )}
@@ -567,7 +725,7 @@ export default function FundConfirmModal({
                   <span className="text-base font-bold">
                     {selectedInvoiceToken ? (
                       <TokenAmount
-                        amount={formatTokenAmount(invoice.amount, selectedInvoiceToken, locale)}
+                        amount={formatTokenAmount(requiredAmount, selectedInvoiceToken, locale)}
                         token={selectedInvoiceToken}
                       />
                     ) : null}
@@ -581,7 +739,7 @@ export default function FundConfirmModal({
                       <div className="flex items-center gap-2">
                         <span>
                           {formatTokenAmount(
-                            calculateYield(invoice.amount, invoice.discount_rate),
+                            calculateYield(requiredAmount, invoice.discount_rate),
                             selectedInvoiceToken,
                             locale
                           )}{' '}
@@ -689,7 +847,9 @@ export default function FundConfirmModal({
                     isTokenMismatch ||
                     feeStatus !== 'ready' ||
                     feeUnavailable ||
-                    belowMinReputation
+                    belowMinReputation ||
+                    !!amountValidationError ||
+                    isFullyFunded
                   }
                   onClick={confirmFunding}
                   className="px-8 py-4 rounded-xl font-bold text-lg bg-primary text-surface-container-lowest hover:bg-primary/90 transition-all active:scale-95 disabled:opacity-50 flex items-center justify-center gap-3 w-full"

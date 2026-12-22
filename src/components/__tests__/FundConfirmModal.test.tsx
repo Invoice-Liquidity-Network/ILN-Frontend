@@ -34,15 +34,29 @@ const getPayerScore = vi.fn();
 
 // ─── Module mocks ─────────────────────────────────────────────────────────────
 
-vi.mock('@/hooks/queries', () => ({
-  useInvoices: vi.fn(),
+const useInvoicesMock = vi.fn();
+
+vi.mock('../../hooks/useInvoices', () => ({
+  useInvoices: (...args: unknown[]) => useInvoicesMock(...args),
   useFundInvoice: vi.fn(() => ({
     mutate: vi.fn(),
     isPending: false,
   })),
 }));
 
-import { useInvoices } from '@/hooks/queries';
+vi.mock('@/hooks/queries', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/hooks/queries')>();
+  return {
+    ...actual,
+    useInvoices: (...args: unknown[]) => useInvoicesMock(...args),
+    useFundInvoice: vi.fn(() => ({
+      mutate: vi.fn(),
+      isPending: false,
+    })),
+  };
+});
+
+const useInvoices = useInvoicesMock;
 
 vi.mock('@/hooks/usePayerScores', () => ({
   usePayerScores: () => ({
@@ -86,7 +100,12 @@ vi.mock('../../utils/soroban', () => ({
   getTokenAllowance: (...args: unknown[]) => getTokenAllowance(...args),
   buildApproveTokenTransaction: (...args: unknown[]) => buildApproveTokenTransaction(...args),
   fundInvoice: (...args: unknown[]) => fundInvoice(...args),
+  getRemainingFundingAmount: (inv: { amount: bigint; amount_funded?: bigint }) => {
+    const funded = inv.amount_funded ?? 0n;
+    return inv.amount > funded ? inv.amount - funded : 0n;
+  },
   InvoiceStateChangedError: class InvoiceStateChangedError extends Error {},
+  TransactionTimeoutError: class TransactionTimeoutError extends Error {},
   preflightInvoiceState: vi.fn(async (inv: unknown) => inv),
   submitSignedTransaction: (...args: unknown[]) => submitSignedTransaction(...args),
   getPayerScoresBatch: vi.fn().mockResolvedValue(new Map()),
@@ -111,6 +130,11 @@ vi.mock('../../hooks/useApprovedTokens', () => {
     defaultToken: usdc,
   };
   return { useApprovedTokens: () => result };
+});
+
+vi.mock('@/hooks/usePayerScores', () => {
+  const result = { scores: new Map(), risks: new Map() };
+  return { usePayerScores: () => result };
 });
 
 vi.mock('next/navigation', () => ({
@@ -243,6 +267,7 @@ describe('FundConfirmModal (via LPDashboard)', () => {
       expect(fundInvoice).toHaveBeenCalledWith(
         expect.any(String),
         mockInvoice.id,
+        mockInvoice.amount,
         expect.objectContaining({
           preflightedInvoice: expect.objectContaining({ id: mockInvoice.id }),
         })
@@ -334,6 +359,7 @@ describe('FundConfirmModal (via LPDashboard)', () => {
         expect(fundInvoice).toHaveBeenCalledWith(
           expect.any(String),
           mockInvoice.id,
+          mockInvoice.amount,
           expect.objectContaining({ requireOracleVerification: true })
         )
       );
@@ -449,7 +475,149 @@ describe('FundConfirmModal (via LPDashboard)', () => {
       expect(screen.getByRole('button', { name: 'Fund Invoice' })).toBeEnabled();
     });
 
-    // Derives correct discount yield on invoice #7 (discount_rate 300 = 3%)
+    // Derives correct discount yield on invoice #7 (discount_rate 300 = 3.00%)
     expect(screen.getAllByText(/3\.00%/i)[0]).toBeInTheDocument();
+  });
+
+  // ── Partial funding flows (0%, 40%, 100%) (#1440) ─────────────────────────
+
+  describe('partial funding flow (#1440)', () => {
+    const partiallyFundedInvoice = {
+      ...mockInvoice,
+      id: 42n,
+      status: 'PartiallyFunded',
+      amount: 10_000_000_000n, // 1,000 USDC
+      amount_funded: 4_000_000_000n, // 400 USDC (40%)
+      amount_paid: 0n,
+    };
+
+    it('defaults to the 60% remaining amount for a 40% funded invoice, renders progress banner, and funds the remainder', async () => {
+      (useInvoices as any).mockReturnValue({
+        data: [partiallyFundedInvoice],
+        isLoading: false,
+        dataUpdatedAt: Date.now(),
+      });
+      getTokenAllowance.mockResolvedValue(6_000_000_000n); // exactly 600 USDC remainder
+      fundInvoice.mockResolvedValue('fund-remainder-xdr');
+      submitSignedTransaction.mockResolvedValue({ txHash: 'fund-remainder-hash' });
+
+      render(<LPDashboard />);
+      expect(screen.getByTestId('invoice-funding-progress-42')).toHaveTextContent('40% funded');
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Fund' }));
+      await waitFor(() => expect(screen.getByText(/Fund Invoice #42/i)).toBeInTheDocument());
+
+      const banner = screen.getByTestId('funding-progress-banner');
+      expect(banner).toMatchInlineSnapshot(`
+        <div
+          class="rounded-xl border border-cyan-500/25 bg-cyan-500/10 p-4 space-y-2"
+          data-testid="funding-progress-banner"
+        >
+          <div
+            class="flex items-center justify-between text-sm"
+          >
+            <span
+              class="font-semibold text-cyan-900 dark:text-cyan-200"
+            >
+              Funding Progress (
+              40
+              %)
+            </span>
+            <span
+              class="text-xs font-medium text-cyan-800 dark:text-cyan-300"
+            >
+              400 USDC / 1,000 USDC
+            </span>
+          </div>
+          <div
+            aria-label="Invoice funding progress"
+            aria-valuemax="100"
+            aria-valuemin="0"
+            aria-valuenow="40"
+            class="h-2 w-full rounded-full bg-cyan-200/70 dark:bg-cyan-950 overflow-hidden"
+            role="progressbar"
+          >
+            <div
+              class="h-full bg-cyan-600 dark:bg-cyan-400 transition-all"
+              style="width: 40%;"
+            />
+          </div>
+          <div
+            class="flex items-center justify-between text-xs text-cyan-900/80 dark:text-cyan-200/80"
+          >
+            <span>
+              Remaining to fund
+            </span>
+            <span
+              class="font-bold"
+            >
+              600 USDC
+            </span>
+          </div>
+        </div>
+      `);
+
+      const amountInput = screen.getByLabelText(/Funding Amount/i) as HTMLInputElement;
+      expect(amountInput.value).toBe('600');
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Fund Invoice' }));
+      await waitFor(() => expect(fundInvoice).toHaveBeenCalledTimes(1));
+      expect(fundInvoice).toHaveBeenCalledWith(
+        expect.any(String),
+        42n,
+        6_000_000_000n,
+        expect.objectContaining({
+          preflightedInvoice: expect.objectContaining({ id: 42n }),
+        })
+      );
+    });
+
+    it('approves only the custom partial slice when the LP enters a smaller amount', async () => {
+      (useInvoices as any).mockReturnValue({
+        data: [partiallyFundedInvoice],
+        isLoading: false,
+        dataUpdatedAt: Date.now(),
+      });
+      getTokenAllowance.mockResolvedValue(0n);
+      buildApproveTokenTransaction.mockResolvedValue('approve-slice-xdr');
+      submitSignedTransaction.mockResolvedValue({ txHash: 'approve-slice-hash' });
+
+      render(<LPDashboard />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Fund' }));
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Approve USDC' })).toBeEnabled()
+      );
+
+      const amountInput = screen.getByLabelText(/Funding Amount/i);
+      fireEvent.change(amountInput, { target: { value: '250' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Approve USDC' }));
+
+      await waitFor(() => expect(buildApproveTokenTransaction).toHaveBeenCalledTimes(1));
+      expect(buildApproveTokenTransaction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          amount: 2_500_000_000n, // 250 USDC in 7-decimal stroops
+        })
+      );
+    });
+
+    it('rejects funding amounts above the remaining balance client-side without calling RPC', async () => {
+      (useInvoices as any).mockReturnValue({
+        data: [partiallyFundedInvoice],
+        isLoading: false,
+        dataUpdatedAt: Date.now(),
+      });
+      getTokenAllowance.mockResolvedValue(10_000_000_000n);
+
+      render(<LPDashboard />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Fund' }));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Fund Invoice' })).toBeEnabled());
+
+      const amountInput = screen.getByLabelText(/Funding Amount/i);
+      fireEvent.change(amountInput, { target: { value: '700' } });
+
+      expect(screen.getByRole('alert')).toHaveTextContent(/exceeds the remaining unfunded balance/i);
+      expect(screen.getByRole('button', { name: 'Fund Invoice' })).toBeDisabled();
+      expect(fundInvoice).not.toHaveBeenCalled();
+    });
   });
 });

@@ -100,6 +100,23 @@ describe('Numeric contract errors (#1502)', () => {
     expect(CONTRACT_ERROR_MAP.AccountFrozen.remediation).toContain('trustline');
   });
 
+  it('maps overfunding and underfunding contract errors to clear messages (#1440)', () => {
+    expect(parseContractError('Simulation failed: OverfundingRejected')).toBe(
+      'OverfundingRejected'
+    );
+    expect(CONTRACT_ERROR_MAP.OverfundingRejected.title).toBeTruthy();
+    expect(CONTRACT_ERROR_MAP.OverfundingRejected.message).toBeTruthy();
+    expect(CONTRACT_ERROR_MAP.OverfundingRejected.remediation).toBeTruthy();
+
+    expect(parseContractError('Simulation failed: AmountTooSmall')).toBe('AmountTooSmall');
+    expect(CONTRACT_ERROR_MAP.AmountTooSmall.title).toBeTruthy();
+    expect(CONTRACT_ERROR_MAP.AmountTooSmall.message).toBeTruthy();
+    expect(CONTRACT_ERROR_MAP.AmountTooSmall.remediation).toBeTruthy();
+
+    expect(parseContractError('Simulation failed: InvalidAmount')).toBe('InvalidAmount');
+    expect(CONTRACT_ERROR_MAP.InvalidAmount.message).toBeTruthy();
+  });
+
   it('prefers the number over a variant name in the surrounding text', () => {
     expect(parseContractError('Unauthorized? Error(Contract, #71)')).toBe('AccountFrozen');
   });
