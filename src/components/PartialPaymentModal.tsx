@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Invoice, TokenMetadata } from '@/utils/soroban';
+import { Invoice, SettlementQuote, TokenMetadata } from '@/utils/soroban';
 import { formatTokenAmount } from '@/utils/format';
 import { parseAmountToUnits } from '@/utils/invoiceSubmission';
 
@@ -38,6 +38,12 @@ interface PartialPaymentModalProps {
   onClose: () => void;
   onConfirm: (amount: bigint) => Promise<void>;
   submitting: boolean;
+  /** On-chain outstanding balance derived from `quote_settlement`, when available. */
+  quotedOutstanding?: bigint | null;
+  /** Non-payable reason returned by `quote_settlement` (disables payment UI). */
+  quoteError?: string | null;
+  /** Optional live quote callback invoked (debounced) as the payer edits the amount. */
+  quoteSettlementFn?: (invoiceId: bigint, amount: bigint) => Promise<SettlementQuote>;
 }
 
 type PaymentTxStatus = 'idle' | 'pending' | 'success' | 'error';
@@ -65,6 +71,9 @@ export default function PartialPaymentModal({
   onClose,
   onConfirm,
   submitting,
+  quotedOutstanding,
+  quoteError,
+  quoteSettlementFn,
 }: PartialPaymentModalProps) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage;
@@ -72,18 +81,30 @@ export default function PartialPaymentModal({
   const [error, setError] = useState<string | null>(null);
   const [txStatus, setTxStatus] = useState<PaymentTxStatus>('idle');
   const [reconciliation, setReconciliation] = useState<ReconciliationSnapshot | null>(null);
+  const [liveQuote, setLiveQuote] = useState<SettlementQuote | null>(null);
+  const [liveQuoteError, setLiveQuoteError] = useState<string | null>(null);
+  const [isQuoting, setIsQuoting] = useState(false);
 
   const decimals = token?.decimals ?? 7;
   const tokenSymbol = token?.symbol || t('moneyFlows.partial.tokens');
 
   const amountPaid = invoice.amount_paid ?? 0n;
-  const remainingBalance = invoice.amount > amountPaid ? invoice.amount - amountPaid : 0n;
+  const fallbackRemaining = invoice.amount > amountPaid ? invoice.amount - amountPaid : 0n;
+  const remainingBalance =
+    quotedOutstanding !== undefined && quotedOutstanding !== null
+      ? quotedOutstanding > 0n
+        ? quotedOutstanding
+        : 0n
+      : fallbackRemaining;
 
   useEffect(() => {
     setAmountInput('');
     setError(null);
     setTxStatus('idle');
     setReconciliation(null);
+    setLiveQuote(null);
+    setLiveQuoteError(null);
+    setIsQuoting(false);
   }, [isOpen, invoice.id]);
 
   const parsedUnits = useMemo(() => {
@@ -96,6 +117,51 @@ export default function PartialPaymentModal({
   const isInvalidFormat = amountInput.trim().length > 0 && parsedUnits === null;
   const exceedsRemaining = parsedUnits !== null && parsedUnits > remainingBalance;
 
+  useEffect(() => {
+    if (
+      !isOpen ||
+      !quoteSettlementFn ||
+      quoteError ||
+      parsedUnits === null ||
+      parsedUnits <= 0n ||
+      exceedsRemaining
+    ) {
+      setLiveQuote(null);
+      setLiveQuoteError(null);
+      setIsQuoting(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsQuoting(true);
+    setLiveQuoteError(null);
+
+    const timer = setTimeout(() => {
+      void quoteSettlementFn(invoice.id, parsedUnits)
+        .then((quote) => {
+          if (cancelled) return;
+          setLiveQuote(quote);
+          setLiveQuoteError(null);
+          setIsQuoting(false);
+        })
+        .catch((err: unknown) => {
+          if (cancelled) return;
+          const message =
+            err instanceof Error && err.message
+              ? err.message
+              : 'Unable to verify settlement quote.';
+          setLiveQuote(null);
+          setLiveQuoteError(message);
+          setIsQuoting(false);
+        });
+    }, 200);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [isOpen, quoteSettlementFn, quoteError, invoice.id, parsedUnits, exceedsRemaining]);
+
   const paymentProgress = useMemo(() => {
     if (invoice.amount <= 0n) return 0;
     const rawPercent = (Number(amountPaid) / Number(invoice.amount)) * 100;
@@ -104,7 +170,11 @@ export default function PartialPaymentModal({
   }, [invoice.amount, amountPaid]);
 
   const projectedBalanceAfterPayment =
-    amountToPayInUnits <= remainingBalance ? remainingBalance - amountToPayInUnits : 0n;
+    liveQuote !== null
+      ? liveQuote.remaining_after_payment
+      : amountToPayInUnits <= remainingBalance
+        ? remainingBalance - amountToPayInUnits
+        : 0n;
 
   const handlePayFullAmount = () => {
     // The input is a <input type="number">: it needs a bare numeric string, not
@@ -168,12 +238,16 @@ export default function PartialPaymentModal({
   const isBusy = submitting || txStatus === 'pending';
 
   const validationError =
+    quoteError ??
     error ??
+    liveQuoteError ??
     (isInvalidFormat
       ? t('moneyFlows.partial.invalidFormat', { decimals })
       : exceedsRemaining
         ? t('moneyFlows.partial.exceeds', { amount: formattedRemaining })
         : null);
+
+  const isPaymentBlocked = Boolean(quoteError || liveQuoteError);
 
   return (
     <div
@@ -222,6 +296,11 @@ export default function PartialPaymentModal({
             <p className="text-xs text-on-surface-variant">
               {t('moneyFlows.partial.remaining', { amount: formattedRemaining })}
             </p>
+            {quotedOutstanding !== undefined && quotedOutstanding !== null && (
+              <p className="text-xs font-semibold text-primary">
+                Outstanding: {formattedRemaining}
+              </p>
+            )}
           </div>
 
           {/* Amount Input */}
@@ -248,7 +327,7 @@ export default function PartialPaymentModal({
                   }
                 }}
                 placeholder="0.00"
-                disabled={isBusy}
+                disabled={isBusy || Boolean(quoteError)}
                 className="w-full rounded-xl border border-outline-variant/30 bg-surface-container-lowest p-4 text-lg font-bold outline-none focus:border-primary pr-16 disabled:opacity-50"
               />
               <div className="absolute right-4 top-1/2 -translate-y-1/2 text-sm font-bold text-on-surface-variant">
@@ -260,7 +339,7 @@ export default function PartialPaymentModal({
             <button
               type="button"
               onClick={handlePayFullAmount}
-              disabled={isBusy || remainingBalance === 0n}
+              disabled={isBusy || Boolean(quoteError) || remainingBalance === 0n}
               className="w-full text-sm font-bold py-2 px-4 rounded-lg border border-primary/30 bg-primary/5 text-primary hover:bg-primary/10 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {t('moneyFlows.partial.payFull', { amount: formattedRemaining })}
@@ -348,6 +427,21 @@ export default function PartialPaymentModal({
                   : `0 ${tokenSymbol}`}
               </span>
             </div>
+            {isQuoting && (
+              <p className="text-xs text-on-surface-variant">Quoting settlement on-chain...</p>
+            )}
+            {liveQuote?.completes_invoice && (
+              <>
+                <div className="flex justify-between text-xs text-on-surface-variant">
+                  <span>Protocol Fee</span>
+                  <span>{formatTokenAmount(liveQuote.protocol_fee, token, locale)}</span>
+                </div>
+                <div className="flex justify-between text-xs text-on-surface-variant">
+                  <span>Net Settlement Payout</span>
+                  <span>{formatTokenAmount(liveQuote.net_payout, token, locale)}</span>
+                </div>
+              </>
+            )}
             <div className="pt-3 border-t border-primary/10 flex justify-between items-end">
               <span className="text-sm font-bold text-on-surface">
                 {t('moneyFlows.partial.newBalance')}
@@ -374,6 +468,8 @@ export default function PartialPaymentModal({
             onClick={handleConfirm}
             disabled={
               isBusy ||
+              isQuoting ||
+              isPaymentBlocked ||
               remainingBalance === 0n ||
               isInvalidFormat ||
               !amountInput.trim() ||

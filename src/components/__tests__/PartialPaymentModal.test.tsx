@@ -145,4 +145,92 @@ describe('PartialPaymentModal', () => {
     fireEvent.click(screen.getByRole('button', { name: /Pay Full Remaining Amount/i }));
     expect(screen.getByLabelText('Payment Amount')).toHaveValue(70);
   });
+
+  it('uses quotedOutstanding to display outstanding balance and block overpayment', () => {
+    const onConfirm = vi.fn().mockResolvedValue(undefined);
+    render(
+      <PartialPaymentModal
+        invoice={baseInvoice}
+        token={token}
+        isOpen={true}
+        onClose={vi.fn()}
+        onConfirm={onConfirm}
+        submitting={false}
+        quotedOutstanding={500_000_000n}
+      />
+    );
+
+    expect(screen.getByText('Outstanding: 50 USDC')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Payment Amount'), { target: { value: '60' } });
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Amount exceeds remaining balance. Maximum: 50 USDC'
+    );
+    expect(screen.getByRole('button', { name: 'Confirm Payment' })).toBeDisabled();
+  });
+
+  it('disables payment input and confirmation when quoteError reports a non-payable status', () => {
+    render(
+      <PartialPaymentModal
+        invoice={baseInvoice}
+        token={token}
+        isOpen={true}
+        onClose={vi.fn()}
+        onConfirm={vi.fn()}
+        submitting={false}
+        quoteError="This invoice is currently disputed and payments are disabled."
+      />
+    );
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'This invoice is currently disputed and payments are disabled.'
+    );
+    expect(screen.getByLabelText('Payment Amount')).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Pay Full Remaining Amount/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Confirm Payment' })).toBeDisabled();
+  });
+
+  it('re-quotes edited amounts via quoteSettlementFn and blocks on OverpaymentRejected', async () => {
+    const quoteSettlementFn = vi
+      .fn()
+      .mockResolvedValueOnce({
+        invoice_id: 42n,
+        gross_payment: 700_000_000n,
+        completes_invoice: true,
+        protocol_fee: 10_000_000n,
+        net_payout: 690_000_000n,
+        remaining_after_payment: 0n,
+      })
+      .mockRejectedValueOnce(new Error('OverpaymentRejected: exceeds remaining balance'));
+
+    render(
+      <PartialPaymentModal
+        invoice={baseInvoice}
+        token={token}
+        isOpen={true}
+        onClose={vi.fn()}
+        onConfirm={vi.fn()}
+        submitting={false}
+        quotedOutstanding={700_000_000n}
+        quoteSettlementFn={quoteSettlementFn}
+      />
+    );
+
+    fireEvent.change(screen.getByLabelText('Payment Amount'), { target: { value: '70' } });
+
+    await waitFor(() => {
+      expect(quoteSettlementFn).toHaveBeenCalledWith(42n, 700_000_000n);
+      expect(screen.getByText('Protocol Fee')).toBeInTheDocument();
+      expect(screen.getByText('1 USDC')).toBeInTheDocument();
+    });
+    expect(screen.getByRole('button', { name: 'Confirm Payment' })).not.toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText('Payment Amount'), { target: { value: '65' } });
+
+    await waitFor(() => {
+      expect(quoteSettlementFn).toHaveBeenCalledWith(42n, 650_000_000n);
+      expect(screen.getByRole('alert')).toHaveTextContent(/OverpaymentRejected/i);
+    });
+    expect(screen.getByRole('button', { name: 'Confirm Payment' })).toBeDisabled();
+  });
 });

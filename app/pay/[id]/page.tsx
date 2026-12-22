@@ -5,9 +5,13 @@ import Link from 'next/link';
 import { useTranslation } from 'react-i18next';
 import {
   getInvoice,
+  getOutstandingFromQuote,
   InvoiceStateChangedError,
+  mapSettlementQuoteError,
   markPaid,
   preflightInvoiceState,
+  quoteSettlement,
+  SettlementQuoteError,
   submitSignedTransaction,
   type Invoice,
 } from '@/utils/soroban';
@@ -36,14 +40,29 @@ export default function PayInvoicePage({ params }: { params: Promise<{ id: strin
   const [loadState, setLoadState] = useState<LoadState>('loading');
   const [isPaying, setIsPaying] = useState(false);
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
+  const [quotedOutstanding, setQuotedOutstanding] = useState<bigint | null>(null);
+  const [quoteError, setQuoteError] = useState<SettlementQuoteError | null>(null);
 
   const invoiceId = BigInt(id);
 
   const fetchInvoice = useCallback(async () => {
     try {
       setLoadState('loading');
+      setQuoteError(null);
       const data = await getInvoice(invoiceId);
       setInvoice(data);
+      if (data.status === 'Paid') {
+        setQuotedOutstanding(0n);
+      } else {
+        try {
+          const quote = await quoteSettlement(invoiceId, 1n);
+          setQuotedOutstanding(getOutstandingFromQuote(quote));
+          setQuoteError(null);
+        } catch (qErr) {
+          setQuotedOutstanding(null);
+          setQuoteError(mapSettlementQuoteError(qErr));
+        }
+      }
       setLoadState('success');
     } catch (err) {
       console.error(err);
@@ -67,6 +86,12 @@ export default function PayInvoicePage({ params }: { params: Promise<{ id: strin
 
     try {
       await preflightInvoiceState(invoice);
+      // Refresh the settlement quote immediately before building mark_paid
+      // so stale balances or status transitions fail cleanly before signing.
+      const freshQuote = await quoteSettlement(invoiceId, amount);
+      setQuotedOutstanding(getOutstandingFromQuote(freshQuote));
+      setQuoteError(null);
+
       const tx = await markPaid(address, invoiceId, amount);
       updateToast(toastId, { message: t('moneyFlows.pay.prepared') });
 
@@ -84,7 +109,10 @@ export default function PayInvoicePage({ params }: { params: Promise<{ id: strin
       fetchInvoice();
     } catch (err: any) {
       console.error(err);
-      if (err instanceof InvoiceStateChangedError) {
+      if (err instanceof InvoiceStateChangedError || err instanceof SettlementQuoteError) {
+        if (err instanceof SettlementQuoteError && err.code !== 'OverpaymentRejected') {
+          setQuoteError(err);
+        }
         setIsPaymentModalOpen(false);
         void fetchInvoice();
       }
@@ -93,7 +121,9 @@ export default function PayInvoicePage({ params }: { params: Promise<{ id: strin
         title:
           err instanceof InvoiceStateChangedError
             ? t('moneyFlows.common.invoiceChanged')
-            : t('moneyFlows.pay.failedTitle'),
+            : err instanceof SettlementQuoteError
+              ? err.title
+              : t('moneyFlows.pay.failedTitle'),
         message: err.message || t('moneyFlows.pay.unexpected'),
       });
     } finally {
@@ -128,6 +158,12 @@ export default function PayInvoicePage({ params }: { params: Promise<{ id: strin
   const isPayer = address === invoice.payer;
   const isPaid = invoice.status === 'Paid';
   const isFunded = invoice.status === 'Funded';
+  const fallbackOutstanding =
+    invoice.amount > (invoice.amount_paid ?? 0n)
+      ? invoice.amount - (invoice.amount_paid ?? 0n)
+      : 0n;
+  const displayedOutstanding = quotedOutstanding ?? fallbackOutstanding;
+  const isNonPayableByQuote = !isPaid && quoteError !== null;
 
   return (
     <main className="min-h-screen px-4 py-12 sm:py-16">
@@ -192,6 +228,20 @@ export default function PayInvoicePage({ params }: { params: Promise<{ id: strin
                   {formatAmountFromUnits(invoice.amount, 6, locale)} USDC
                 </span>
               </div>
+
+              {!isPaid && !isNonPayableByQuote && (
+                <div
+                  data-testid="quoted-outstanding"
+                  className="flex justify-between items-center border-b border-outline-variant/10 pb-4"
+                >
+                  <span className="text-sm text-on-surface-variant font-medium">
+                    Outstanding
+                  </span>
+                  <span className="text-lg font-bold text-primary">
+                    Outstanding: {formatAmountFromUnits(displayedOutstanding, 6, locale)} USDC
+                  </span>
+                </div>
+              )}
 
               <div className="flex justify-between items-center border-b border-outline-variant/10 pb-4">
                 <span className="text-sm text-on-surface-variant font-medium">
@@ -265,6 +315,21 @@ export default function PayInvoicePage({ params }: { params: Promise<{ id: strin
             <div className="w-full text-center py-4 bg-surface-container rounded-2xl border border-outline-variant/20">
               <p className="text-emerald-400 font-bold">{t('moneyFlows.pay.complete')}</p>
             </div>
+          ) : isNonPayableByQuote && quoteError ? (
+            <div
+              role="alert"
+              className="w-full rounded-2xl border border-error/30 bg-error/10 px-5 py-4 text-center"
+            >
+              <p className="text-sm font-bold text-error">{quoteError.title}</p>
+              <p className="mt-1 text-xs text-error/90">{quoteError.message}</p>
+              <button
+                type="button"
+                disabled
+                className="mt-4 w-full rounded-2xl bg-surface-container px-6 py-3 text-base font-bold text-on-surface-variant opacity-60 cursor-not-allowed"
+              >
+                {t('moneyFlows.pay.makePayment')}
+              </button>
+            </div>
           ) : isPayer && isFunded ? (
             <button
               onClick={() => setIsPaymentModalOpen(true)}
@@ -299,6 +364,9 @@ export default function PayInvoicePage({ params }: { params: Promise<{ id: strin
         onClose={() => setIsPaymentModalOpen(false)}
         onConfirm={handlePaymentConfirm}
         submitting={isPaying}
+        quotedOutstanding={quotedOutstanding}
+        quoteError={quoteError?.message ?? null}
+        quoteSettlementFn={quoteSettlement}
       />
     </main>
   );

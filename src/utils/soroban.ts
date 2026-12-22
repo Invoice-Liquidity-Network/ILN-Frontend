@@ -20,6 +20,14 @@ import {
 } from '@/constants';
 import { parseAmountToUnits, parseDiscountRateToBps, toUnixTimestamp } from './invoiceSubmission';
 import { parseFundingAllocation, type FundingAllocation } from './funding-allocation';
+import {
+  getOutstandingFromQuote,
+  mapSettlementQuoteError,
+  parseSettlementQuote,
+  SettlementQuoteError,
+  type SettlementQuote,
+  type SettlementQuoteErrorCode,
+} from './settlementQuote';
 import { fetchNativeXlmBalance } from '@/lib/horizonClient';
 import { normalizeReferralCode } from './referrals';
 import { recordPendingTransaction, removePendingTransaction } from '@/lib/pending-transactions';
@@ -1013,6 +1021,49 @@ export async function getFundQueueResolution(invoice_id: bigint): Promise<string
     return native ?? null;
   } catch {
     return null;
+  }
+}
+
+// ─── Read: quote settlement ───────────────────────────────────────────────────
+
+export {
+  getOutstandingFromQuote,
+  mapSettlementQuoteError,
+  parseSettlementQuote,
+  SettlementQuoteError,
+  type SettlementQuote,
+  type SettlementQuoteErrorCode,
+};
+
+/**
+ * Calls the read-only `quote_settlement(invoice_id, amount)` contract entry point
+ * to preview exact settlement accounting and validate invoice payability before
+ * building or signing `mark_paid`.
+ */
+export async function quoteSettlement(
+  invoiceId: bigint,
+  amount: bigint
+): Promise<SettlementQuote> {
+  if (amount <= 0n) {
+    throw mapSettlementQuoteError('InvalidAmount');
+  }
+
+  const params: xdr.ScVal[] = [
+    nativeToScVal(invoiceId, { type: 'u64' }),
+    nativeToScVal(amount, { type: 'i128' }),
+  ];
+
+  try {
+    const callResult = await server.simulateTransaction(
+      buildReadTransaction(CONTRACT_ID, 'quote_settlement', params)
+    );
+    if (rpc.Api.isSimulationSuccess(callResult) && callResult.result?.retval) {
+      return parseSettlementQuote(scValToNative(callResult.result.retval));
+    }
+    const simError = 'error' in callResult ? callResult.error : 'Failed to quote settlement';
+    throw mapSettlementQuoteError(simError);
+  } catch (err) {
+    throw mapSettlementQuoteError(err);
   }
 }
 
