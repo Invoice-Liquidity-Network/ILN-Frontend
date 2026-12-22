@@ -129,7 +129,7 @@ describe('Accessibility — Uncovered routes', () => {
 
   it('/submit has no violations', async () => {
     vi.mock('@/utils/soroban', () => ({
-      submitInvoice: vi.fn().mockResolvedValue({}),
+      submitInvoiceTransaction: vi.fn().mockResolvedValue({}),
     }));
     const Submit = (await import('@/app/submit/page')).default;
     await expectNoA11yViolations(Submit);

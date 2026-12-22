@@ -372,7 +372,13 @@
       "fundedTitle": "¡Factura financiada correctamente!",
       "fundedMessage": "Tu transacción de financiación está confirmada.",
       "allowanceFailed": "No se pudo consultar la autorización del token.",
-      "verifyFailed": "No se pudo verificar el estado de la factura."
+      "verifyFailed": "No se pudo verificar el estado de la factura.",
+      "feeUnavailable": "Información de comisión no disponible — inténtalo de nuevo",
+      "feeTier": "Comisión del protocolo ({{bps}} pb, tramo ≥ {{min}}):",
+      "netYieldAfterFee": "Rendimiento neto después de la comisión del protocolo:",
+      "payerBelowMinimum": "La reputación del pagador ({{score}}) está por debajo del mínimo requerido ({{min}}).",
+      "payerMinimum": "(mínimo {{min}})",
+      "oracleToggle": "Requerir pagador verificado por el oráculo"
     },
     "pay": {
       "documentTitle": "Factura #{{id}}",

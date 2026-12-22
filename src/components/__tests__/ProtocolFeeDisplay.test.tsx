@@ -40,6 +40,9 @@ vi.mock('@/utils/governance', () => ({
 
 vi.mock('@/utils/soroban', () => ({
   getTokenAllowance: vi.fn(),
+  getFeeTiers: vi.fn().mockResolvedValue([]),
+  getMinPayerReputation: vi.fn().mockResolvedValue(null),
+  getPayerScore: vi.fn().mockResolvedValue(null),
 }));
 
 import { fetchProtocolParameters } from '@/utils/governance';

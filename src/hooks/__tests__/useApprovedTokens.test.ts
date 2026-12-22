@@ -183,4 +183,26 @@ describe('useApprovedTokens', () => {
     );
     expect(adminRemoveTokenMock).not.toHaveBeenCalled();
   });
+
+  it('includes a governance-added token returned by getApprovedTokenIds with contract metadata', async () => {
+    const newTokenId = 'C' + 'G'.repeat(55);
+    const newMeta = {
+      contractId: newTokenId,
+      name: 'Governance Coin',
+      symbol: 'GOV',
+      decimals: 9,
+    };
+    getApprovedTokenIdsMock.mockResolvedValue([usdcMeta.contractId, newTokenId]);
+    getTokenMetadataMock.mockImplementation(async (id: string) =>
+      id === usdcMeta.contractId ? usdcMeta : newMeta
+    );
+
+    const { result } = renderHook(() => useApprovedTokens());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    const token = result.current.tokenMap.get(newTokenId);
+    expect(token?.isAllowed).toBe(true);
+    expect(token?.decimals).toBe(9);
+    expect(token?.symbol).toBe('GOV');
+  });
 });

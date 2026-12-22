@@ -10,16 +10,11 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useApprovedTokens } from '@/hooks/useApprovedTokens';
 import { useTransactionPreview } from '@/hooks/useTransactionPreview';
 import { applyInvoiceFilters, useInvoiceFilters } from '@/hooks/useInvoiceFilters';
-import { getAllInvoices, submitInvoice, Invoice } from '@/utils/soroban';
+import { getAllInvoices, submitInvoiceTransaction, Invoice } from '@/utils/soroban';
 import { formatUSDC, formatAddress } from '@/utils/format';
-import { TransactionBuilder } from '@stellar/stellar-sdk';
-import { NETWORK_PASSPHRASE } from '@/constants';
-import { getRpcClient } from '@/utils/rpc-client';
 import { paginate, pageCountFor } from '@/utils/pagination';
 import { ExportButton } from '@/components/ExportButton';
 import { formatDueDate, toUnixTimestamp } from '@/utils/dates';
-
-const server = getRpcClient();
 
 /** Maximum invoice rows shown per page on the freelancer dashboard (#13). */
 const INVOICES_PER_PAGE = 20;
@@ -80,7 +75,7 @@ function FreelancerPageContent() {
   const { addToast, updateToast } = useToast();
   const { signTx } = useWallet();
   const { tokenMap, defaultToken } = useApprovedTokens();
-  const { previewModal, requestPreview } = useTransactionPreview();
+  const { previewModal } = useTransactionPreview();
 
   const [screen, setScreen] = useState<Screen>('submit');
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
@@ -190,41 +185,24 @@ function FreelancerPageContent() {
       const dueDateUnix = toUnixTimestamp(form.dueDate)!; // validate() has checked it
       const discountBps = Math.round(parseFloat(form.discountRate) * 100);
 
-      const { tx } = await submitInvoice({
+      const result = await submitInvoiceTransaction({
         freelancer: address!,
         payer: form.payer.trim(),
         amount: amountStroops,
         dueDate: dueDateUnix,
         discountRate: discountBps,
+        token: defaultToken?.contractId,
+        signTx,
       });
 
-      const txXdr = tx.toXDR();
-      await requestPreview(txXdr, 'submit_invoice');
-      const signedXdr = await signTx(txXdr);
-      const sendResult = await server.sendTransaction(
-        TransactionBuilder.fromXDR(signedXdr, NETWORK_PASSPHRASE)
-      );
-
-      if (sendResult.status === 'PENDING') {
-        let txStatus = await server.getTransaction(sendResult.hash);
-        let tries = 0;
-        while (txStatus.status === 'NOT_FOUND' && tries < 20) {
-          await new Promise((r) => setTimeout(r, 1500));
-          txStatus = await server.getTransaction(sendResult.hash);
-          tries++;
-        }
-
-        setConfirmedId(null);
-        setForm(EMPTY_FORM);
-        setErrors({});
-        updateToast(toastId, {
-          type: 'success',
-          title: t('freelancer.toast.submitted'),
-          txHash: sendResult.hash,
-        });
-      } else {
-        throw new Error(`Transaction rejected: ${sendResult.status}`);
-      }
+      setConfirmedId(result.invoiceId);
+      setForm(EMPTY_FORM);
+      setErrors({});
+      updateToast(toastId, {
+        type: 'success',
+        title: t('freelancer.toast.submitted'),
+        txHash: result.txHash,
+      });
     } catch (err: any) {
       updateToast(toastId, {
         type: 'error',

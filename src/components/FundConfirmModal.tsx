@@ -8,6 +8,9 @@ import { useFocusTrap } from '@/hooks/useFocusTrap';
 import {
   buildApproveTokenTransaction,
   fundInvoice,
+  getFeeTiers,
+  getMinPayerReputation,
+  getPayerScore,
   getTokenAllowance,
   Invoice,
   InvoiceStateChangedError,
@@ -18,6 +21,10 @@ import { formatTokenAmount, calculateYield } from '@/utils/format';
 import { PayerScoreResult } from '@/utils/soroban';
 import { formatBpsPercent } from '@/utils/locale-number';
 import { fetchProtocolParameters } from '@/utils/governance';
+import { NEXT_PUBLIC_ORACLE_ENABLED } from '@/constants';
+import { useLPSettings } from '@/hooks/useLPSettings';
+import { effectiveFeeBps, selectFeeTier, type FeeTier } from '@/utils/feeTiers';
+import { mapFundingError } from '@/utils/fundingErrors';
 import FieldTooltip from './FieldTooltip';
 import { trackFunnelStep } from '@/lib/funnel-tracking';
 
@@ -52,6 +59,15 @@ export default function FundConfirmModal({
   const selectedTokenIdToUse = selectedTokenId ?? defaultSelectedTokenId;
   const [renderedAtSeconds] = useState(() => Date.now() / 1000);
   const [protocolFeeBps, setProtocolFeeBps] = useState<number | null>(null);
+  const [feeTiers, setFeeTiers] = useState<FeeTier[] | null>(null);
+  const [feeStatus, setFeeStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [minReputation, setMinReputation] = useState<number | null>(null);
+  const [fetchedPayerScore, setFetchedPayerScore] = useState<PayerScoreResult | null>(null);
+  const { settings, updateSettings } = useLPSettings();
+  const oracleEnabled =
+    NEXT_PUBLIC_ORACLE_ENABLED || process.env.NEXT_PUBLIC_ORACLE_ENABLED === 'true';
+  const requireOracleVerification = settings.requireOracleVerification ?? false;
+  const effectivePayerScore = payerScore ?? fetchedPayerScore;
   const modalRef = useFocusTrap<HTMLDivElement>(true, onClose);
 
   const selectedToken = useMemo(() => {
@@ -93,17 +109,66 @@ export default function FundConfirmModal({
 
   useEffect(() => {
     let mounted = true;
-    fetchProtocolParameters()
-      .then((p) => {
-        if (mounted) setProtocolFeeBps(p.feeRateBps ?? 0);
+    async function loadFee() {
+      try {
+        if (typeof getFeeTiers !== 'function') throw new Error();
+        const tiers = await getFeeTiers();
+        let flatFeeBps = 0;
+        if (tiers.length === 0) {
+          const params = await fetchProtocolParameters();
+          if (params.feeRateBps === undefined || params.feeRateBps === null) {
+            throw new Error();
+          }
+          flatFeeBps = params.feeRateBps;
+        }
+        if (mounted) {
+          setFeeTiers(tiers);
+          setProtocolFeeBps(flatFeeBps);
+          setFeeStatus('ready');
+        }
+      } catch {
+        if (mounted) {
+          setFeeTiers(null);
+          setProtocolFeeBps(null);
+          setFeeStatus('error');
+        }
+      }
+    }
+    void loadFee();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof getMinPayerReputation !== 'function') return;
+    let mounted = true;
+    getMinPayerReputation()
+      .then((min) => {
+        if (mounted) setMinReputation(min);
       })
       .catch(() => {
-        if (mounted) setProtocolFeeBps(0);
+        if (mounted) setMinReputation(null);
       });
     return () => {
       mounted = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!invoice || payerScore !== undefined || typeof getPayerScore !== 'function') return;
+    let mounted = true;
+    getPayerScore(invoice.payer)
+      .then((score) => {
+        if (mounted) setFetchedPayerScore(score);
+      })
+      .catch(() => {
+        if (mounted) setFetchedPayerScore(null);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [invoice, payerScore]);
 
   useEffect(() => {
     if (!invoice || !address) return;
@@ -123,6 +188,18 @@ export default function FundConfirmModal({
 
   if (!invoice) return null;
 
+  const appliedFeeBps =
+    feeStatus === 'ready' && feeTiers
+      ? effectiveFeeBps(invoice.amount, feeTiers, protocolFeeBps ?? 0)
+      : null;
+  const appliedTier = feeTiers ? selectFeeTier(invoice.amount, feeTiers) : null;
+  const discountYield = calculateYield(invoice.amount, invoice.discount_rate);
+  const protocolFeeAmount =
+    appliedFeeBps === null ? 0n : (discountYield * BigInt(appliedFeeBps)) / 10000n;
+  const reputationScore = effectivePayerScore?.score;
+  const belowMinReputation =
+    minReputation !== null && reputationScore !== undefined && reputationScore < minReputation;
+  const feeUnavailable = feeStatus === 'error';
   const requiredAmount = invoice.amount;
   const needsApproval = allowance === null || allowance < requiredAmount;
   const currentStep: FundingStep =
@@ -201,7 +278,10 @@ export default function FundConfirmModal({
 
     const result = await execute(
       async (signTx) => {
-        const tx = await fundInvoice(address, invoice.id, { preflightedInvoice });
+        const tx = await fundInvoice(address, invoice.id, {
+          preflightedInvoice,
+          requireOracleVerification: oracleEnabled ? requireOracleVerification : false,
+        });
         return submitSignedTransaction({ tx, signTx });
       },
       {
@@ -225,7 +305,7 @@ export default function FundConfirmModal({
         step: 'fund',
         reason: result.error,
       });
-      setFundingError(result.error);
+      setFundingError(mapFundingError(result.error) ?? result.error);
     }
   };
 
@@ -319,6 +399,21 @@ export default function FundConfirmModal({
           {fundingError && (
             <div className="mb-6 rounded-xl border border-error/15 bg-error-container/70 px-4 py-3 text-sm text-on-error-container">
               {fundingError}
+            </div>
+          )}
+
+          {feeUnavailable && (
+            <div className="mb-6 rounded-xl border border-error/15 bg-error-container/70 px-4 py-3 text-sm text-on-error-container">
+              {t('moneyFlows.fund.feeUnavailable')}
+            </div>
+          )}
+
+          {belowMinReputation && (
+            <div className="mb-6 rounded-xl border border-error/15 bg-error-container/70 px-4 py-3 text-sm text-on-error-container">
+              {t('moneyFlows.fund.payerBelowMinimum', {
+                score: reputationScore,
+                min: minReputation,
+              })}
             </div>
           )}
 
@@ -431,7 +526,7 @@ export default function FundConfirmModal({
                       {selectedToken?.symbol || t('moneyFlows.fund.unknownToken')}
                     </span>
                   </div>
-                  {protocolFeeBps === 0 && (
+                  {feeStatus === 'ready' && appliedFeeBps === 0 && (
                     <span className="ml-4 bg-green-100 text-green-700 text-[10px] font-bold px-2 py-0.5 rounded-full border border-green-200 uppercase tracking-wider whitespace-nowrap">
                       {t('moneyFlows.fund.zeroFee')}
                     </span>
@@ -500,30 +595,46 @@ export default function FundConfirmModal({
                   </span>
                 </div>
 
-                {protocolFeeBps !== null && protocolFeeBps > 0 && (
-                  <div className="flex justify-between text-sm">
-                    <div className="flex items-center text-on-surface-variant text-sm">
-                      <span>{t('moneyFlows.fund.protocolFee', { bps: protocolFeeBps })}</span>
-                      <FieldTooltip
-                        content={t('moneyFlows.fund.protocolFeeTooltip')}
-                        trigger={
-                          <span className="material-symbols-outlined text-[16px] cursor-help">
-                            info
-                          </span>
-                        }
-                      />
+                {feeStatus === 'ready' && appliedFeeBps !== null && appliedFeeBps > 0 && (
+                  <>
+                    <div className="flex justify-between text-sm">
+                      <div className="flex items-center text-on-surface-variant text-sm">
+                        <span>
+                          {appliedTier
+                            ? t('moneyFlows.fund.feeTier', {
+                                bps: appliedFeeBps,
+                                min: appliedTier.minAmount.toString(),
+                              })
+                            : t('moneyFlows.fund.protocolFee', { bps: appliedFeeBps })}
+                        </span>
+                        <FieldTooltip
+                          content={t('moneyFlows.fund.protocolFeeTooltip')}
+                          trigger={
+                            <span className="material-symbols-outlined text-[16px] cursor-help">
+                              info
+                            </span>
+                          }
+                        />
+                      </div>
+                      <span className="font-medium text-on-surface">
+                        ≈ {formatTokenAmount(protocolFeeAmount, selectedInvoiceToken!, locale)}
+                      </span>
                     </div>
-                    <span className="font-medium text-on-surface">
-                      ≈{' '}
-                      {formatTokenAmount(
-                        (calculateYield(invoice.amount, invoice.discount_rate) *
-                          BigInt(protocolFeeBps)) /
-                          10000n,
-                        selectedInvoiceToken!,
-                        locale
-                      )}
-                    </span>
-                  </div>
+                    <div className="flex justify-between text-sm">
+                      <span className="text-on-surface-variant">
+                        {t('moneyFlows.fund.netYieldAfterFee')}
+                      </span>
+                      <span className="font-medium text-on-surface">
+                        {selectedInvoiceToken
+                          ? formatTokenAmount(
+                              discountYield - protocolFeeAmount,
+                              selectedInvoiceToken,
+                              locale
+                            )
+                          : null}
+                      </span>
+                    </div>
+                  </>
                 )}
 
                 <div className="flex justify-between text-sm border-t border-surface-dim pt-4">
@@ -540,19 +651,46 @@ export default function FundConfirmModal({
                   </span>
                 </div>
 
-                {payerScore !== undefined && payerScore !== null && (
+                {effectivePayerScore !== undefined && effectivePayerScore !== null && (
                   <div className="flex justify-between text-sm">
                     <span className="text-on-surface-variant">
                       {t('moneyFlows.fund.payerReputation')}
                     </span>
-                    <span className="font-bold text-on-surface">{payerScore.score} / 100</span>
+                    <span className="font-bold text-on-surface">
+                      {effectivePayerScore.score} / 100
+                      {minReputation !== null
+                        ? ` ${t('moneyFlows.fund.payerMinimum', { min: minReputation })}`
+                        : ''}
+                    </span>
                   </div>
+                )}
+
+                {oracleEnabled && (
+                  <label className="flex items-center justify-between gap-2 text-sm">
+                    <span className="text-on-surface-variant">
+                      {t('moneyFlows.fund.oracleToggle')}
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={requireOracleVerification}
+                      onChange={(event) =>
+                        updateSettings({ requireOracleVerification: event.target.checked })
+                      }
+                      aria-label={t('moneyFlows.fund.oracleToggle')}
+                    />
+                  </label>
                 )}
               </div>
 
               <div className="flex items-center gap-4">
                 <button
-                  disabled={isFunding || isTokenMismatch}
+                  disabled={
+                    isFunding ||
+                    isTokenMismatch ||
+                    feeStatus !== 'ready' ||
+                    feeUnavailable ||
+                    belowMinReputation
+                  }
                   onClick={confirmFunding}
                   className="px-8 py-4 rounded-xl font-bold text-lg bg-primary text-surface-container-lowest hover:bg-primary/90 transition-all active:scale-95 disabled:opacity-50 flex items-center justify-center gap-3 w-full"
                 >

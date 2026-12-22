@@ -14,6 +14,7 @@
 
 import React, { useState, useCallback, useRef, useEffect } from 'react';
 import { useLocaleFormatting } from '@/hooks/useLocaleFormatting';
+import { effectiveFeeBps, type FeeTier } from '@/utils/feeTiers';
 
 // ── Breakdown types ────────────────────────────────────────────────────────────
 
@@ -37,6 +38,10 @@ export interface ProtocolBreakdown {
   type: 'protocol';
   discountAmount: bigint;
   protocolFeeBps: number;
+  /** Invoice amount used for tier selection. Defaults to `discountAmount`. */
+  invoiceAmount?: bigint;
+  /** Contract fee tiers. When present they take precedence over `protocolFeeBps`. */
+  feeTiers?: FeeTier[];
 }
 
 export type AmountBreakdown = FreelancerBreakdown | LPBreakdown | ProtocolBreakdown;
@@ -110,13 +115,16 @@ function buildRows(
   }
 
   // protocol
-  const { discountAmount, protocolFeeBps } = breakdown;
-  const fee = bpsOf(discountAmount, protocolFeeBps);
+  const { discountAmount, protocolFeeBps, invoiceAmount, feeTiers } = breakdown;
+  const appliedFeeBps = feeTiers
+    ? effectiveFeeBps(invoiceAmount ?? discountAmount, feeTiers, protocolFeeBps)
+    : protocolFeeBps;
+  const fee = bpsOf(discountAmount, appliedFeeBps);
   const lpYield = discountAmount - fee;
   return [
     { label: 'Discount', value: formatAmount(discountAmount, token, locale) },
     {
-      label: `Protocol fee (${bpsToPercent(protocolFeeBps)})`,
+      label: `Protocol fee (${bpsToPercent(appliedFeeBps)})`,
       value: `−${formatAmount(fee, token, locale)}`,
     },
     { label: 'LP yield', value: formatAmount(lpYield, token, locale) },

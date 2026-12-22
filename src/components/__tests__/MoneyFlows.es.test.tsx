@@ -33,6 +33,17 @@ vi.mock('@/hooks/useApprovedTokens', () => {
 vi.mock('@/utils/governance', () => ({
   fetchProtocolParameters: () => new Promise(() => {}),
 }));
+vi.mock('@/utils/soroban', () => ({
+  getFeeTiers: vi.fn().mockResolvedValue([]),
+  getMinPayerReputation: vi.fn().mockResolvedValue(null),
+  getPayerScore: vi.fn().mockResolvedValue(null),
+  getTokenAllowance: vi.fn(() => new Promise(() => {})),
+  buildApproveTokenTransaction: vi.fn(),
+  fundInvoice: vi.fn(),
+  submitSignedTransaction: vi.fn(),
+  preflightInvoiceState: vi.fn(async (inv: unknown) => inv),
+  InvoiceStateChangedError: class InvoiceStateChangedError extends Error {},
+}));
 
 beforeAll(() => i18n.changeLanguage('es'));
 afterAll(() => i18n.changeLanguage('en'));

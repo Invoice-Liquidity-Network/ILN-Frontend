@@ -4,6 +4,7 @@ const { mockServer, mockTx, mockAssembledTx } = vi.hoisted(() => {
   const mockTx: any = {
     toEnvelope: vi.fn(() => ({ toXDR: () => 'xdr' })),
     toXDR: vi.fn(() => 'txXDR'),
+    hash: vi.fn(() => ({ toString: () => 'localhash' })),
   };
   const mockAssembledTx: any = { build: vi.fn(() => mockTx) };
   const mockServer: any = {
@@ -126,13 +127,11 @@ import {
   listInvoicesByLp,
   getTopFreelancers,
   getTopLPs,
-  submitInvoice,
   adminApproveToken,
   adminRemoveToken,
   getApprovedTokenIds,
   getTokenMetadata,
   getPayerScore,
-  type SubmitInvoiceArgs,
 } from '@/utils/soroban';
 import { rpc, scValToNative, xdr } from '@stellar/stellar-sdk';
 
@@ -980,25 +979,6 @@ describe('soroban – getTopLPs', () => {
   });
 });
 
-// ── submitInvoice — plain (non-object) retval branch ───────────────────────────
-
-describe('soroban – submitInvoice plain numeric retval', () => {
-  const validArgs: SubmitInvoiceArgs = {
-    freelancer: ADDR,
-    payer: ADDR,
-    amount: 125_000_000n,
-    dueDate: 1893456000,
-    discountRate: 250,
-  };
-
-  it('extracts invoiceId directly when retval is a plain bigint (not ok/Ok wrapped)', async () => {
-    setupSuccess(77n);
-    (scValToNative as any).mockReturnValue(77n);
-    const result = await submitInvoice(validArgs);
-    expect(result.invoiceId).toBe(77n);
-  });
-});
-
 // ── extractInvoiceIdFromTransaction (via submitInvoiceTransaction) ─────────────
 // extractInvoiceIdFromTransaction is a private helper only reachable through
 // submitInvoiceTransaction's `finalResult` (the resolved value of
@@ -1282,49 +1262,27 @@ describe('soroban – getAllInvoices safety cap', () => {
   }, 20000);
 });
 
-// ── parseInvoiceFromNative — field-alias / default-value fallbacks ─────────────
+// ── parseInvoice — malformed native entries are rejected ───────────────────────
 
-describe('soroban – parseInvoiceFromNative fallback fields (via listInvoicesBySubmitter)', () => {
-  it('falls back through submitter alias and default values for missing fields', async () => {
+describe('soroban – listInvoicesBySubmitter rejects malformed native invoices', () => {
+  it('drops malformed native invoice entries instead of defaulting fields', async () => {
     setupSuccess();
     (rpc.Api.isSimulationSuccess as any).mockReturnValue(true);
 
-    const invoiceWithSubmitterAlias = {
-      // id, payer, amount, due_date, discount_rate all omitted -> defaults
+    const malformed = {
       submitter: 'GSUBMITTERALIAS',
       status: { Pending: null },
       funded_at: 555,
       token: 'CSOMETOKEN',
     };
-    const invoiceWithNoAliasesAtAll = {
-      // freelancer AND submitter both omitted -> '' fallback
-      payer: 'GPAYERONLY',
-      amount: 10n,
-      id: 2n,
-      due_date: 5n,
-      discount_rate: 10,
-      status: { Pending: null },
-    };
 
     mockServer.simulateTransaction.mockResolvedValue({
-      result: { retval: [invoiceWithSubmitterAlias, invoiceWithNoAliasesAtAll] },
+      result: { retval: [malformed] },
     });
-    (scValToNative as any).mockReturnValue([invoiceWithSubmitterAlias, invoiceWithNoAliasesAtAll]);
+    (scValToNative as any).mockReturnValue([malformed]);
 
     const invoices = await listInvoicesBySubmitter(ADDR);
-    expect(invoices).toHaveLength(2);
-
-    const [first, second] = invoices;
-    expect(first.id).toBe(0n);
-    expect(first.freelancer).toBe('GSUBMITTERALIAS');
-    expect(first.payer).toBe('');
-    expect(first.amount).toBe(0n);
-    expect(first.due_date).toBe(0n);
-    expect(first.discount_rate).toBe(0);
-    expect(first.funded_at).toBe(555n);
-    expect(first.token).toBe('CSOMETOKEN');
-
-    expect(second.freelancer).toBe('');
+    expect(invoices).toEqual([]);
   });
 });
 

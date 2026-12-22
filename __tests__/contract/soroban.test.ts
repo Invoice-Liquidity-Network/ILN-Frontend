@@ -10,6 +10,7 @@ const { mockServer, mockTx, mockAssembledTx } = vi.hoisted(() => {
   const mockTx: any = {
     toEnvelope: vi.fn(() => ({ toXDR: () => 'xdr' })),
     toXDR: vi.fn(() => 'txXDR'),
+    hash: vi.fn(() => ({ toString: () => 'localhash' })),
   };
   const mockAssembledTx: any = { build: vi.fn(() => mockTx) };
   const mockServer: any = {
@@ -105,19 +106,19 @@ import {
   fundInvoice,
   markPaid,
   cancelInvoice,
-  submitInvoice,
   getPayerScore,
   getTokenBalance,
   getTokenMetadata,
   getApprovedTokenIds,
+  getFeeTiers,
+  getMinPayerReputation,
   submitInvoiceTransaction,
   transferInvoice,
   getSuggestedDiscountRate,
   getFundQueueResolution,
-  type SubmitInvoiceArgs,
 } from '@/utils/soroban';
 
-import { rpc, scValToNative, nativeToScVal, Address } from '@stellar/stellar-sdk';
+import { rpc, scValToNative, nativeToScVal, Address, xdr } from '@stellar/stellar-sdk';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -237,7 +238,7 @@ describe('soroban – submitInvoiceTransaction', () => {
 
     expect(result.invoiceId).toBe(42n);
     expect(result.txHash).toBe('sentHash123');
-    expect(signTx).toHaveBeenCalledWith('preparedXDR');
+    expect(signTx).toHaveBeenCalledWith('txXDR');
   });
 });
 
@@ -269,6 +270,13 @@ describe('soroban – fund_invoice', () => {
     (rpc.assembleTransaction as any).mockReturnValue(mockAssembledTx);
     await fundInvoice(FUNDER, BigInt(7));
     expect(nativeToScVal).toHaveBeenCalledWith(BigInt(7), { type: 'u64' });
+  });
+
+  it('encodes require_oracle_verification true when the LP opts in', async () => {
+    const scvBoolSpy = vi.spyOn(xdr.ScVal, 'scvBool');
+    await fundInvoice(FUNDER, BigInt(7), { requireOracleVerification: true });
+    expect(scvBoolSpy).toHaveBeenCalledWith(true);
+    scvBoolSpy.mockRestore();
   });
 });
 
@@ -393,71 +401,6 @@ describe('soroban – cancel_invoice', () => {
   });
 });
 
-describe('soroban – submit_invoice', () => {
-  const validArgs: SubmitInvoiceArgs = {
-    freelancer: FREELANCER,
-    payer: PAYER,
-    amount: BigInt(125_000_000),
-    dueDate: 1893456000,
-    discountRate: 250,
-  };
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    (rpc.Api.isSimulationSuccess as any).mockReturnValue(true);
-    (rpc.assembleTransaction as any).mockReturnValue(mockAssembledTx);
-    (scValToNative as any).mockReturnValue({ ok: BigInt(42) });
-    mockServer.simulateTransaction.mockResolvedValue({
-      result: { retval: { ok: BigInt(42) } },
-    } as any);
-    mockServer.getAccount.mockResolvedValue(mockAccount());
-  });
-
-  it('returns tx and invoiceId on success', async () => {
-    const result = await submitInvoice(validArgs);
-    expect(result.tx).toBeDefined();
-    expect(typeof result.invoiceId).toBe('bigint');
-  });
-
-  it('throws when submit simulation fails', async () => {
-    (rpc.Api.isSimulationSuccess as any).mockReturnValue(false);
-    mockServer.simulateTransaction.mockResolvedValue({ error: 'Rate limit exceeded' } as any);
-    await expect(submitInvoice(validArgs)).rejects.toThrow('Simulation failed');
-  });
-
-  it('encodes freelancer and payer addresses as ScVal', async () => {
-    await submitInvoice(validArgs);
-    expect(Address.fromString).toHaveBeenCalledWith(FREELANCER);
-    expect(Address.fromString).toHaveBeenCalledWith(PAYER);
-  });
-
-  it('extracts Ok-variant invoice ID', async () => {
-    (scValToNative as any).mockReturnValue({ ok: BigInt(99) });
-    mockServer.simulateTransaction.mockResolvedValue({
-      result: { retval: { ok: BigInt(99) } },
-    } as any);
-    const result = await submitInvoice(validArgs);
-    expect(result.invoiceId).toBe(BigInt(99));
-  });
-
-  it('extracts Ok-variant (capital) invoice ID', async () => {
-    (scValToNative as any).mockReturnValue({ Ok: BigInt(88) });
-    mockServer.simulateTransaction.mockResolvedValue({
-      result: { retval: { Ok: BigInt(88) } },
-    } as any);
-    const result = await submitInvoice(validArgs);
-    expect(result.invoiceId).toBe(BigInt(88));
-  });
-
-  it('falls back to invoiceId=0 when retval parse throws', async () => {
-    (scValToNative as any).mockImplementation(() => {
-      throw new Error('parse error');
-    });
-    const result = await submitInvoice(validArgs);
-    expect(result.invoiceId).toBe(BigInt(0));
-  });
-});
-
 describe('soroban – get_payer_score', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -540,6 +483,37 @@ describe('soroban – get_approved_token_ids', () => {
     (rpc.Api.isSimulationSuccess as any).mockReturnValue(false);
     mockServer.simulateTransaction.mockResolvedValue({ error: 'fail' } as any);
     await expect(getApprovedTokenIds()).rejects.toThrow('Failed to fetch approved tokens');
+  });
+});
+
+describe('soroban – get_fee_tiers', () => {
+  it('reads the contract fee tiers', async () => {
+    (rpc.Api.isSimulationSuccess as any).mockReturnValue(true);
+    (scValToNative as any).mockReturnValue([
+      [0n, 50],
+      [1000n, 30],
+    ]);
+    mockServer.simulateTransaction.mockResolvedValue({ result: { retval: {} } } as any);
+    const tiers = await getFeeTiers();
+    expect(tiers).toEqual([
+      { minAmount: 0n, feeBps: 50 },
+      { minAmount: 1000n, feeBps: 30 },
+    ]);
+  });
+
+  it('throws when the fee tier read fails', async () => {
+    (rpc.Api.isSimulationSuccess as any).mockReturnValue(false);
+    mockServer.simulateTransaction.mockResolvedValue({ error: 'fail' } as any);
+    await expect(getFeeTiers()).rejects.toThrow('Failed to fetch fee tiers');
+  });
+});
+
+describe('soroban – min_payer_reputation', () => {
+  it('returns the configured minimum reputation', async () => {
+    (rpc.Api.isSimulationSuccess as any).mockReturnValue(true);
+    (scValToNative as any).mockReturnValue(40);
+    mockServer.simulateTransaction.mockResolvedValue({ result: { retval: {} } } as any);
+    await expect(getMinPayerReputation()).resolves.toBe(40);
   });
 });
 

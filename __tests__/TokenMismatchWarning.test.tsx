@@ -46,6 +46,15 @@ vi.mock('../src/utils/soroban', () => ({
   buildApproveTokenTransaction: vi.fn(),
   fundInvoice: vi.fn(),
   submitSignedTransaction: vi.fn(),
+  preflightInvoiceState: vi.fn(async (inv: unknown) => inv),
+  InvoiceStateChangedError: class InvoiceStateChangedError extends Error {},
+  getFeeTiers: vi.fn().mockResolvedValue([]),
+  getMinPayerReputation: vi.fn().mockResolvedValue(null),
+  getPayerScore: vi.fn().mockResolvedValue(null),
+}));
+
+vi.mock('../src/utils/governance', () => ({
+  fetchProtocolParameters: vi.fn().mockResolvedValue({ feeRateBps: 0 }),
 }));
 
 vi.mock('../src/utils/format', () => ({

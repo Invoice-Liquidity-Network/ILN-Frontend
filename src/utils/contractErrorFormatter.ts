@@ -40,7 +40,9 @@ export function formatContractError(error: unknown): ContractErrorResult {
     };
   }
 
-  if (\b404\b|account[^.]*?(not found|does not exist|not funded|unfunded)|not funded/i.test(message)) {
+  if (
+    /\b404\b|account[^.]*?(not found|does not exist|not funded|unfunded)|not funded/i.test(message)
+  ) {
     return {
       code: 'ACCOUNT_NOT_FOUND',
       message,
