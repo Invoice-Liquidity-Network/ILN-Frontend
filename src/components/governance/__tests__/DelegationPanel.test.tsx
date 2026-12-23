@@ -32,8 +32,7 @@ vi.mock('@/utils/governance', () => ({
 }));
 
 vi.mock('@/utils/federation', () => ({
-  resolveStellarAddressFromName: (...args: unknown[]) =>
-    mockResolveStellarAddressFromName(...args),
+  resolveStellarAddressFromName: (...args: unknown[]) => mockResolveStellarAddressFromName(...args),
 }));
 
 vi.mock('@/context/WalletContext', () => ({

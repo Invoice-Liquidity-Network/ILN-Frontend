@@ -6,13 +6,13 @@ _Addresses Issue #704 — frontend-focused incident game-day exercise exercising
 
 ## Exercise Overview
 
-| Field | Value |
-|---|---|
-| **Date** | 2026-08-26 |
-| **Duration** | ~2.5 hours |
-| **Participants** | Incident Commander, Frontend Lead, Communications Lead, Smart Contract Lead (observer) |
-| **Scenario** | SEV-1: Compromised dependency injecting malicious Soroban transaction XDR into signing prompts |
-| **Branch** | Non-production staging environment only — no mainnet transactions |
+| Field            | Value                                                                                          |
+| ---------------- | ---------------------------------------------------------------------------------------------- |
+| **Date**         | 2026-08-26                                                                                     |
+| **Duration**     | ~2.5 hours                                                                                     |
+| **Participants** | Incident Commander, Frontend Lead, Communications Lead, Smart Contract Lead (observer)         |
+| **Scenario**     | SEV-1: Compromised dependency injecting malicious Soroban transaction XDR into signing prompts |
+| **Branch**       | Non-production staging environment only — no mainnet transactions                              |
 
 ---
 
@@ -24,18 +24,18 @@ A simulated malicious version of a transitive npm dependency (`@stellar/stellar-
 
 ## Exercise Timeline
 
-| Time (relative) | Event | Responsible |
-|---|---|---|
-| T+0:00 | Exercise begins. Malicious branch deployed to staging. No team members notified of the specific attack vector. | Exercise facilitator |
-| T+0:04 | Sentry alert fires (configured in Issue #706) — error rate spike on `POST /api/sign-transaction` with unexpected XDR hash mismatches. | Automated (Sentry) |
-| T+0:07 | Incident Commander declares SEV-1, creates incident in Slack `#sec-incidents`. | IC |
-| T+0:09 | Frontend Lead begins transaction-preview audit — comparing raw XDR hash from the signing prompt against the backend-computed expected hash. Mismatch confirmed. | Frontend Lead |
-| T+0:12 | Root cause narrowed: XDR mismatch correlates with a dependency version bump in the last deploy (identified via `git diff pnpm-lock.yaml` against the previous deployment commit). | Frontend Lead |
-| T+0:14 | Communications Lead opens incident on status page (`https://iln.instatus.com`), posts Template A advisory. | Comms Lead |
-| T+0:16 | Frontend Lead executes Vercel rollback to last known-safe deployment. | Frontend Lead |
-| T+0:18 | Staging environment confirms rollback: transaction XDR hashes match expected values. | Frontend Lead |
-| T+0:21 | IC confirms clean build. Comms Lead posts Template B update — incident mitigated. | IC + Comms Lead |
-| T+0:38 | Post-exercise debrief. Gaps identified and documented below. | All |
+| Time (relative) | Event                                                                                                                                                                             | Responsible          |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| T+0:00          | Exercise begins. Malicious branch deployed to staging. No team members notified of the specific attack vector.                                                                    | Exercise facilitator |
+| T+0:04          | Sentry alert fires (configured in Issue #706) — error rate spike on `POST /api/sign-transaction` with unexpected XDR hash mismatches.                                             | Automated (Sentry)   |
+| T+0:07          | Incident Commander declares SEV-1, creates incident in Slack `#sec-incidents`.                                                                                                    | IC                   |
+| T+0:09          | Frontend Lead begins transaction-preview audit — comparing raw XDR hash from the signing prompt against the backend-computed expected hash. Mismatch confirmed.                   | Frontend Lead        |
+| T+0:12          | Root cause narrowed: XDR mismatch correlates with a dependency version bump in the last deploy (identified via `git diff pnpm-lock.yaml` against the previous deployment commit). | Frontend Lead        |
+| T+0:14          | Communications Lead opens incident on status page (`https://iln.instatus.com`), posts Template A advisory.                                                                        | Comms Lead           |
+| T+0:16          | Frontend Lead executes Vercel rollback to last known-safe deployment.                                                                                                             | Frontend Lead        |
+| T+0:18          | Staging environment confirms rollback: transaction XDR hashes match expected values.                                                                                              | Frontend Lead        |
+| T+0:21          | IC confirms clean build. Comms Lead posts Template B update — incident mitigated.                                                                                                 | IC + Comms Lead      |
+| T+0:38          | Post-exercise debrief. Gaps identified and documented below.                                                                                                                      | All                  |
 
 **Total time from detection to mitigation: 16 minutes** (target SLA: 30 minutes for SEV-1 rollback).
 

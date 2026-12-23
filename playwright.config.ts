@@ -51,6 +51,7 @@ export default defineConfig({
         timeout: process.env.CI ? 240_000 : 120_000,
         env: {
           NEXT_PUBLIC_API_MOCKING: process.env.NEXT_PUBLIC_API_MOCKING || 'enabled',
+          E2E_ALLOW_API_MOCKING: '1',
         },
       },
 });

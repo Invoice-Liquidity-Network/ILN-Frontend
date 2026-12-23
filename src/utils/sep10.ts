@@ -12,19 +12,13 @@
  * #1073: exchangeToken — exchange signed XDR for JWT
  */
 
-import {
-  TransactionBuilder,
-  Operation,
-  StrKey,
-} from '@stellar/stellar-sdk';
+import { TransactionBuilder, StrKey } from '@stellar/stellar-sdk';
 import { NETWORK_PASSPHRASE } from '@/constants';
 
-export const SEP10_HOME_DOMAIN =
-  process.env.NEXT_PUBLIC_SEP10_HOME_DOMAIN || 'api.iln.example.com';
+export const SEP10_HOME_DOMAIN = process.env.NEXT_PUBLIC_SEP10_HOME_DOMAIN || 'api.iln.example.com';
 
 export const SEP10_WEB_AUTH_ENDPOINT =
-  process.env.NEXT_PUBLIC_SEP10_WEB_AUTH_ENDPOINT ||
-  `https://${SEP10_HOME_DOMAIN}/auth`;
+  process.env.NEXT_PUBLIC_SEP10_WEB_AUTH_ENDPOINT || `https://${SEP10_HOME_DOMAIN}/auth`;
 
 export type Sep10ValidationError =
   | 'DOMAIN_MISMATCH'
@@ -72,7 +66,7 @@ export function validateSep10Challenge(
 
   try {
     tx = TransactionBuilder.fromXDR(challengeXdr, NETWORK_PASSPHRASE);
-  } catch (err) {
+  } catch {
     return {
       valid: false,
       error: 'INVALID_XDR',
@@ -149,7 +143,8 @@ export function validateSep10Challenge(
   }
 
   // Check challenge age via transaction time bounds
-  const timeBounds = tx.timeBounds;
+  const innerTx = 'innerTransaction' in tx ? tx.innerTransaction : tx;
+  const timeBounds = innerTx.timeBounds;
   if (timeBounds) {
     const now = Math.floor(Date.now() / 1000);
     const maxTime = Number(timeBounds.maxTime);
@@ -181,7 +176,9 @@ export function validateSep10Challenge(
     if (oldest) SEEN_NONCES.delete(oldest);
   }
 
-  const clientAccountId = StrKey.isValidEd25519PublicKey(tx.source) ? tx.source : undefined;
+  const clientAccountId = StrKey.isValidEd25519PublicKey(innerTx.source)
+    ? innerTx.source
+    : undefined;
 
   return {
     valid: true,
@@ -292,10 +289,7 @@ export async function signChallenge(
  * Fetches WEB_AUTH_ENDPOINT from the home domain's stellar.toml and POSTs
  * the signed transaction XDR. Returns the token string on success.
  */
-export async function exchangeToken(
-  signedXdr: string,
-  homeDomain: string
-): Promise<Sep10Token> {
+export async function exchangeToken(signedXdr: string, homeDomain: string): Promise<Sep10Token> {
   const tomlUrl = `https://${homeDomain}/.well-known/stellar.toml`;
   const tomlRes = await fetch(tomlUrl);
   if (!tomlRes.ok) {
@@ -365,7 +359,7 @@ export interface Sep10Diagnostics {
   domain: string | null;
   network: string;
   expiresAt: number | null;
-  serverHealth: 'unknown' | 'ok' | 'error';
+  serverHealth: 'unknown' | 'ok' | 'error' | 'available' | 'unavailable';
 }
 
 export interface AuthenticateWithSep10Options {
@@ -378,7 +372,10 @@ export interface AuthenticateWithSep10Options {
   onDiagnostics?: (diagnostics: Sep10Diagnostics) => void;
 }
 
-async function readJsonOrThrow(response: Response, fallback: string): Promise<Record<string, unknown>> {
+async function readJsonOrThrow(
+  response: Response,
+  fallback: string
+): Promise<Record<string, unknown>> {
   let payload: unknown;
   try {
     payload = await response.json();
@@ -404,15 +401,26 @@ function extractSignedXdr(signed: unknown): string {
 }
 
 /** Runs the challenge/sign/verify flow and returns the resulting session. */
-export async function authenticateWithSep10(options: AuthenticateWithSep10Options): Promise<Sep10Session> {
-  const { address, homeDomain, network, networkPassphrase, signTransaction, assertWalletIdentity, onDiagnostics } =
-    options;
+export async function authenticateWithSep10(
+  options: AuthenticateWithSep10Options
+): Promise<Sep10Session> {
+  const {
+    address,
+    homeDomain,
+    network,
+    networkPassphrase,
+    signTransaction,
+    assertWalletIdentity,
+    onDiagnostics,
+  } = options;
 
   let challengeResponse: Response;
   try {
     challengeResponse = await fetch(`/api/auth/challenge?account=${encodeURIComponent(address)}`);
   } catch (cause) {
-    throw new Sep10Error('SERVER_UNAVAILABLE', 'Could not request authentication challenge', { cause });
+    throw new Sep10Error('SERVER_UNAVAILABLE', 'Could not request authentication challenge', {
+      cause,
+    });
   }
   const challengeBody = await readJsonOrThrow(challengeResponse, 'SERVER_UNAVAILABLE');
   const challenge = challengeBody.challenge;
@@ -438,7 +446,9 @@ export async function authenticateWithSep10(options: AuthenticateWithSep10Option
       body: JSON.stringify({ account: address, transaction: signedXdr }),
     });
   } catch (cause) {
-    throw new Sep10Error('SERVER_UNAVAILABLE', 'Could not exchange authentication challenge', { cause });
+    throw new Sep10Error('SERVER_UNAVAILABLE', 'Could not exchange authentication challenge', {
+      cause,
+    });
   }
   const verifyBody = await readJsonOrThrow(verifyResponse, 'SERVER_UNAVAILABLE');
   const token = verifyBody.token;
@@ -462,7 +472,10 @@ export async function authenticatedFetch(
   init?: RequestInit
 ): Promise<Response> {
   if (session.expiresAt <= Date.now()) {
-    throw new Sep10Error('AUTH_REQUIRED', 'The SEP-10 session expired. Authenticate again to continue.');
+    throw new Sep10Error(
+      'AUTH_REQUIRED',
+      'The SEP-10 session expired. Authenticate again to continue.'
+    );
   }
   const headers = new Headers(init?.headers);
   headers.set('Authorization', `Bearer ${session.token}`);

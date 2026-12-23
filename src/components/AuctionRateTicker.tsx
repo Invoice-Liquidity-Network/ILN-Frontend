@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import useReducedMotion from '@/hooks/useReducedMotion';
+import useReducedMotion, { REDUCED_MOTION_QUERY } from '@/hooks/useReducedMotion';
 
 export interface AuctionRateProps {
   startRate: number;
@@ -54,7 +54,15 @@ export default function AuctionRateTicker({
     // When reduced motion is preferred, render a single static snapshot
     // instead of starting a live, ticking countdown. The CSS transition on
     // the progress bar is neutralised globally under prefers-reduced-motion.
-    if (reducedMotion) {
+    // `useReducedMotion` starts false and syncs in an effect, so also read the
+    // query directly on mount to avoid briefly starting an interval first.
+    const prefersReducedMotion =
+      reducedMotion ||
+      (typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia(REDUCED_MOTION_QUERY).matches);
+
+    if (prefersReducedMotion) {
       tick();
       return;
     }

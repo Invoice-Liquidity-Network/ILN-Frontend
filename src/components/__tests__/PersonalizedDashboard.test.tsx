@@ -12,6 +12,14 @@ vi.mock('../ReferralWidget', () => ({
   default: () => <div data-testid="referral-widget" />,
 }));
 
+vi.mock('@/context/SubscriptionContext', () => ({
+  useSubscription: () => ({
+    isPro: true,
+    isBannerDismissed: false,
+    dismissBanner: vi.fn(),
+  }),
+}));
+
 describe('PersonalizedDashboard', () => {
   beforeEach(() => {
     walletState.isConnected = true;

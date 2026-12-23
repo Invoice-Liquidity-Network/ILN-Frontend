@@ -241,5 +241,4 @@ describe('TokenAllowlistPanel', () => {
     expect(screen.getByText('Add Token')).toBeDisabled();
     expect(createProposalMock).not.toHaveBeenCalled();
   });
-
 });

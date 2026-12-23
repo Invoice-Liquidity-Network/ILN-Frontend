@@ -31,8 +31,8 @@ import {
 } from '../event-decoding';
 
 const GOV = 'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC';
-const VOTER = 'GABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-const ADMIN = 'GBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB';
+const VOTER = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
+const ADMIN = 'GD2HBFZSXTH4UCKZUVME665WBIPLRBPDTOTYWFRBCKZSFTP7PK46JYSK';
 
 describe('Governance Event Decoding Fixtures (#1066)', () => {
   describe('decodeProposalCreatedEvent', () => {
@@ -170,18 +170,13 @@ describe('Governance Event Decoding Fixtures (#1066)', () => {
       );
 
       expect(decodeVoteCastEvent(malformed)).toBeNull();
-      expect(() => decodeVoteCastEvent(malformed, { strict: true })).toThrow(
-        EventDecodingError
-      );
+      expect(() => decodeVoteCastEvent(malformed, { strict: true })).toThrow(EventDecodingError);
     });
 
     it('rejects missing voter address in strict mode', () => {
       const malformed = createRawEventFixture(
         GOV,
-        [
-          nativeToScVal('vote_cast', { type: 'symbol' }),
-          nativeToScVal(7n, { type: 'u64' }),
-        ],
+        [nativeToScVal('vote_cast', { type: 'symbol' }), nativeToScVal(7n, { type: 'u64' })],
         xdr.ScVal.scvMap([
           new xdr.ScMapEntry({
             key: nativeToScVal('voting_power', { type: 'symbol' }),
@@ -191,9 +186,7 @@ describe('Governance Event Decoding Fixtures (#1066)', () => {
       );
 
       expect(decodeVoteCastEvent(malformed)).toBeNull();
-      expect(() => decodeVoteCastEvent(malformed, { strict: true })).toThrow(
-        EventDecodingError
-      );
+      expect(() => decodeVoteCastEvent(malformed, { strict: true })).toThrow(EventDecodingError);
     });
   });
 

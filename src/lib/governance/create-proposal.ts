@@ -104,10 +104,7 @@ export function decodeContractError(diagnostic: string): ContractErrorInfo | nul
 
 type ProposalServer = Pick<
   rpc.Server,
-  | 'getAccount'
-  | 'simulateTransaction'
-  | 'sendTransaction'
-  | 'pollTransaction'
+  'getAccount' | 'simulateTransaction' | 'sendTransaction' | 'pollTransaction'
 >;
 
 export interface CreateProposalRequest {

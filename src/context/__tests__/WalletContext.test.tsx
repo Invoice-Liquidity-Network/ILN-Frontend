@@ -560,16 +560,14 @@ describe('connect()', () => {
     await waitFor(() => expect(screen.getByTestId('error').textContent).toBe('Connection failed'));
   });
 
-  it('records the walletconnect choice via the modal without calling freighter', async () => {
+  it('reports WalletConnect as unavailable from the modal without calling freighter', async () => {
     renderWallet();
     fireEvent.click(screen.getByRole('button', { name: 'connect' }));
     const wcButton = await screen.findByRole('button', { name: 'select-walletconnect' });
     fireEvent.click(wcButton);
 
-    expect(localStorage.getItem(WALLET_PROVIDER_STORAGE_KEY)).toBe('walletconnect');
-    await waitFor(() =>
-      expect(screen.getByTestId('preferredProvider').textContent).toBe('walletconnect')
-    );
+    await waitFor(() => expect(screen.getByTestId('error').textContent).toMatch(/WalletConnect/i));
+    expect(localStorage.getItem(WALLET_PROVIDER_STORAGE_KEY)).toBeNull();
     // connectFreighter() itself never ran - no freighter address/allow calls.
     expect(mockedSetAllowed).not.toHaveBeenCalled();
     expect(screen.getByTestId('address').textContent).toBe('none');

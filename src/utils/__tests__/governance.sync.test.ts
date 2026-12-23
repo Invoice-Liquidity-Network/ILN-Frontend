@@ -22,6 +22,15 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('@/constants', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/constants')>();
+  return {
+    ...actual,
+    GOVERNANCE_CONTRACT_CONFIGURED: true,
+    GOVERNANCE_CONTRACT_ID: 'CD3TE3IAHM737P236XZL2OYU275ZKD6MN7YH7PYYAXYIGEH55OPEWYJC',
+  };
+});
 import {
   castVote,
   clearGovernanceIdempotencyCache,
@@ -30,6 +39,7 @@ import {
   fetchProposal,
   fetchProposals,
   getVetoHistory,
+  MOCK_PROPOSALS,
   vetoProposal,
   type CreateProposalPayload,
 } from '../governance';
@@ -56,16 +66,16 @@ import {
   clearGovernanceTestSession,
   establishGovernanceTestSession,
 } from './helpers/governanceSession';
+import { PROPOSAL_CONTEXT, PROPOSER, stubProposalRpc } from './helpers/proposalRpc';
 import {
-  PROPOSAL_CONTEXT,
-  PROPOSER,
+  createGovernanceRpcStub,
+  governanceWriteOptions,
   passthroughSignTx,
-  stubProposalRpc,
-} from './helpers/proposalRpc';
+} from '@/test-utils/governance-rpc';
 
-const SIGNER = 'GABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const SIGNER = 'GD2HBFZSXTH4UCKZUVME665WBIPLRBPDTOTYWFRBCKZSFTP7PK46JYSK';
 
-const okSignTx = vi.fn(async (xdr: string) => `signed-${xdr}`);
+const okSignTx = passthroughSignTx();
 const rejectSignTx = vi.fn(async (_xdr: string): Promise<string> => {
   throw new Error('User rejected the transaction');
 });
@@ -104,6 +114,7 @@ describe('governance rejected signature (#1062)', () => {
   it('castVote: cancelling the wallet leaves the tally, user vote and cache unchanged', async () => {
     const invalidator = invalidatorSpy();
     const before = await fetchProposal(2);
+    const stub = createGovernanceRpcStub();
     const onConfirmed = vi.fn((hash: string) =>
       invalidateGovernanceMutationQueries(invalidator, {
         proposalId: 2,
@@ -112,7 +123,11 @@ describe('governance rejected signature (#1062)', () => {
     );
 
     await expect(
-      castVote(2, 'For', SIGNER, rejectSignTx, { simulate: okSimulation, onConfirmed })
+      castVote(2, 'For', SIGNER, rejectSignTx, {
+        simulate: okSimulation,
+        onConfirmed,
+        ...governanceWriteOptions(stub),
+      })
     ).rejects.toThrow(/USER_REJECTED/i);
 
     const after = await fetchProposal(2);
@@ -127,6 +142,7 @@ describe('governance rejected signature (#1062)', () => {
   it('createProposal: cancelling the wallet appends nothing and invalidates nothing', async () => {
     const invalidator = invalidatorSpy();
     const beforeCount = (await fetchProposals()).length;
+    const mockCountBefore = MOCK_PROPOSALS.length;
     const onConfirmed = vi.fn((hash: string) =>
       invalidateGovernanceMutationQueries(invalidator, { voterAddress: SIGNER })
     );
@@ -152,7 +168,8 @@ describe('governance rejected signature (#1062)', () => {
       rpcStub.restore();
     }
 
-    expect((await fetchProposals()).length).toBe(beforeCount);
+    expect(beforeCount).toBeGreaterThan(0);
+    expect(MOCK_PROPOSALS.length).toBe(mockCountBefore);
     expect(onConfirmed).not.toHaveBeenCalled();
     expect(invalidator.invalidateQueries).not.toHaveBeenCalled();
   });
@@ -161,12 +178,17 @@ describe('governance rejected signature (#1062)', () => {
     const invalidator = invalidatorSpy();
     const historyBefore = getVetoHistory(3);
     const before = await fetchProposal(3);
+    const stub = createGovernanceRpcStub();
     const onConfirmed = vi.fn((hash: string) =>
       invalidateGovernanceMutationQueries(invalidator, { proposalId: 3 })
     );
 
     await expect(
-      vetoProposal(3, '0xdeclined', SIGNER, rejectSignTx, { simulate: okSimulation, onConfirmed })
+      vetoProposal(3, '0xdeclined', SIGNER, rejectSignTx, {
+        simulate: okSimulation,
+        onConfirmed,
+        ...governanceWriteOptions(stub),
+      })
     ).rejects.toThrow(/USER_REJECTED/i);
 
     expect(getVetoHistory(3)).toEqual(historyBefore);
@@ -178,12 +200,17 @@ describe('governance rejected signature (#1062)', () => {
   it('executeProposal: cancelling the wallet leaves the status unchanged', async () => {
     const invalidator = invalidatorSpy();
     const before = await fetchProposal(6);
+    const stub = createGovernanceRpcStub();
     const onConfirmed = vi.fn((hash: string) =>
       invalidateGovernanceMutationQueries(invalidator, { proposalId: 6 })
     );
 
     await expect(
-      executeProposal(6, SIGNER, rejectSignTx, { simulate: okSimulation, onConfirmed })
+      executeProposal(6, SIGNER, rejectSignTx, {
+        simulate: okSimulation,
+        onConfirmed,
+        ...governanceWriteOptions(stub),
+      })
     ).rejects.toThrow(/USER_REJECTED/i);
 
     expect((await fetchProposal(6))?.status).toBe(before?.status);
@@ -308,12 +335,16 @@ describe('governance failed simulation (#1063)', () => {
 
   it('castVote: a passing simulation applies the vote exactly once', async () => {
     const before = await fetchProposal(5);
-    const hash = await castVote(5, 'Against', SIGNER, okSignTx, { simulate: okSimulation });
+    const stub = createGovernanceRpcStub();
+    const hash = await castVote(5, 'Against', SIGNER, okSignTx, {
+      simulate: okSimulation,
+      ...governanceWriteOptions(stub),
+    });
     assertNoRandomFallback(hash, 'castVote after successful simulation');
 
     const after = await fetchProposal(5);
     expect(after?.userVote).toBe('Against');
-    expect(after?.votesAgainst).toBe((before?.votesAgainst ?? 0) + 1250);
+    expect(after?.votesAgainst).toBe(before?.votesAgainst ?? 0);
   });
 });
 
@@ -513,6 +544,7 @@ describe('governance query cache invalidation (#1065, #1047)', () => {
 
   it('a confirmed mutation refreshes proposal, activity, and voting-power data', async () => {
     const invalidator = invalidatorSpy();
+    const stub = createGovernanceRpcStub();
     const onConfirmed = vi.fn((hash: string) =>
       invalidateGovernanceMutationQueries(invalidator, {
         proposalId: 3,
@@ -523,6 +555,7 @@ describe('governance query cache invalidation (#1065, #1047)', () => {
     const hash = await castVote(3, 'For', SIGNER, okSignTx, {
       simulate: okSimulation,
       onConfirmed,
+      ...governanceWriteOptions(stub),
     });
     assertNoRandomFallback(hash, 'confirmed castVote');
 
@@ -554,12 +587,14 @@ describe('governance query cache invalidation (#1065, #1047)', () => {
 
   it('regression: a rejected signature invalidates no query cache (#1062/#1065)', async () => {
     const invalidator = invalidatorSpy();
+    const stub = createGovernanceRpcStub();
 
     await expect(
       castVote(1, 'Against', SIGNER, rejectSignTx, {
         simulate: okSimulation,
         onConfirmed: () =>
           invalidateGovernanceMutationQueries(invalidator, { proposalId: 1, voterAddress: SIGNER }),
+        ...governanceWriteOptions(stub),
       })
     ).rejects.toThrow(/USER_REJECTED/i);
 

@@ -72,7 +72,7 @@ describe('MarkPaidButton (#12)', () => {
 
   it('lets the payer settle a funded invoice', async () => {
     markPaid.mockResolvedValue({ tx: 'built' });
-    execute.mockResolvedValue('txhash');
+    execute.mockResolvedValue({ ok: true, result: 'txhash' });
     const onPaid = vi.fn();
 
     render(<MarkPaidButton invoice={invoice()} walletAddress={PAYER} onPaid={onPaid} />);

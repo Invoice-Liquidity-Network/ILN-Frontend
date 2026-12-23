@@ -1,4 +1,5 @@
 #!/usr/bin/env tsx
+/* eslint-disable no-console -- CLI script: stdout is its interface. */
 /**
  * #938 — reports the scheduled e2e/synthetic-integration-health.spec.ts run
  * result to the status page and the shared alert-routing path.
@@ -40,7 +41,10 @@ async function main() {
   if (!instatusResult.ok) {
     console.error('Instatus report failed:', instatusResult.error);
   } else {
-    console.log('Instatus report ok', instatusResult.incidentId ? `(incident ${instatusResult.incidentId})` : '');
+    console.log(
+      'Instatus report ok',
+      instatusResult.incidentId ? `(incident ${instatusResult.incidentId})` : ''
+    );
   }
 
   const alertResult = await routeAlert({
@@ -49,9 +53,11 @@ async function main() {
     severity: passed ? 'info' : 'critical',
     summary: message,
     source: 'frontend-synthetic-canary',
-    detail: { runUrl: process.env.GITHUB_SERVER_URL
-      ? `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`
-      : undefined },
+    detail: {
+      runUrl: process.env.GITHUB_SERVER_URL
+        ? `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`
+        : undefined,
+    },
   });
   if (!alertResult.routed) {
     console.error('Alert routing failed:', alertResult.error);

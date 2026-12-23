@@ -60,13 +60,14 @@ export default function MarkPaidButton({
 
     try {
       const tx = await markPaid(walletAddress, invoice.id, invoice.amount);
-      const txHash = await execute(tx, {
+      const result = await execute(tx, {
         expectedAction: 'mark_paid',
         invoiceToken,
         title: t('moneyFlows.markPaid.action'),
       });
 
-      if (!txHash) throw new Error(t('moneyFlows.common.notSubmitted'));
+      if (!result.ok) throw new Error(result.error);
+      const txHash = result.result;
 
       onPaid?.({ ...invoice, status: 'Paid' });
       updateToast(toastId, {

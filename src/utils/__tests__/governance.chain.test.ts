@@ -1,50 +1,41 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Account, nativeToScVal, rpc } from '@stellar/stellar-sdk';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { nativeToScVal, rpc } from '@stellar/stellar-sdk';
 
-vi.mock('@/constants', () => ({
-  GOVERNANCE_CONTRACT_ID: 'CD3TE3IAHM737P236XZL2OYU275ZKD6MN7YH7PYYAXYIGEH55OPEWYJC',
-  ILN_TOKEN_CONTRACT_ID: 'CD3TE3IAHM737P236XZL2OYU275ZKD6MN7YH7PYYAXYIGEH55OPEWYJC',
-  NETWORK_PASSPHRASE: 'Test SDF Network ; September 2015',
-  RPC_URL: 'https://soroban-testnet.stellar.org',
-  STELLAR_NETWORK: 'testnet',
-}));
+vi.mock('@/constants', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/constants')>();
+  return {
+    ...actual,
+    GOVERNANCE_CONTRACT_ID: 'CD3TE3IAHM737P236XZL2OYU275ZKD6MN7YH7PYYAXYIGEH55OPEWYJC',
+    ILN_TOKEN_CONTRACT_ID: 'CD3TE3IAHM737P236XZL2OYU275ZKD6MN7YH7PYYAXYIGEH55OPEWYJC',
+    NETWORK_PASSPHRASE: 'Test SDF Network ; September 2015',
+    RPC_URL: 'https://soroban-testnet.stellar.org',
+    STELLAR_NETWORK: 'testnet',
+  };
+});
 
 import { createProposal, fetchProposals, MOCK_PROPOSALS } from '../governance';
+import { governanceSimulationSuccess } from '@/test-utils/governance-rpc';
+import {
+  clearGovernanceTestSession,
+  establishGovernanceTestSession,
+} from './helpers/governanceSession';
+import { PROPOSAL_CONTEXT, stubProposalRpc } from './helpers/proposalRpc';
 
-const SIGNER = 'GBZXN7PIRZGNMHGA728RGRTDGBLTYNGHXMH2Y7QGE2FMQ3GVFCYX2O64';
+const SIGNER = 'GDH4NPGHGUTWQV55OKVVZNVUZ6FG6BDFGVWKJODUJPQGJTMAAGCI3KI6';
 const TX_HASH = 'a'.repeat(64);
 
 describe('governance Soroban contract boundary', () => {
-  let getAccount: ReturnType<typeof vi.spyOn>;
-  let prepareTransaction: ReturnType<typeof vi.spyOn>;
-  let sendTransaction: ReturnType<typeof vi.spyOn>;
-  let pollTransaction: ReturnType<typeof vi.spyOn>;
-  let simulateTransaction: ReturnType<typeof vi.spyOn>;
-
-  beforeEach(() => {
-    getAccount = vi
-      .spyOn(rpc.Server.prototype, 'getAccount')
-      .mockResolvedValue(new Account(SIGNER, '1'));
-    prepareTransaction = vi
-      .spyOn(rpc.Server.prototype, 'prepareTransaction')
-      .mockImplementation(async (transaction) => transaction);
-    sendTransaction = vi
-      .spyOn(rpc.Server.prototype, 'sendTransaction')
-      .mockResolvedValue({ status: 'PENDING', hash: TX_HASH } as never);
-    pollTransaction = vi.spyOn(rpc.Server.prototype, 'pollTransaction').mockResolvedValue({
-      status: rpc.Api.GetTransactionStatus.SUCCESS,
-      returnValue: nativeToScVal(77n, { type: 'u64' }),
-    } as never);
-    simulateTransaction = vi.spyOn(rpc.Server.prototype, 'simulateTransaction');
-  });
-
   afterEach(() => {
     vi.restoreAllMocks();
+    clearGovernanceTestSession();
   });
 
   it('uses the confirmed ledger proposal ID and transaction hash without mutating fixtures', async () => {
     const originalCount = MOCK_PROPOSALS.length;
+    establishGovernanceTestSession(SIGNER);
+    const rpcStub = stubProposalRpc({ proposalId: 77, txHash: TX_HASH });
     const signTx = vi.fn(async (xdr: string) => xdr);
+
     const result = await createProposal(
       {
         formType: 'FeeRate',
@@ -53,22 +44,31 @@ describe('governance Soroban contract boundary', () => {
         newValueBps: 30,
       },
       SIGNER,
-      signTx
+      signTx,
+      { simulate: async () => ({ success: true }), context: PROPOSAL_CONTEXT }
     );
 
-    expect(getAccount).toHaveBeenCalledWith(SIGNER);
-    expect(prepareTransaction).toHaveBeenCalledOnce();
+    expect(rpcStub.getAccount).toHaveBeenCalledWith(SIGNER);
+    expect(rpcStub.prepareTransaction).not.toHaveBeenCalled();
     expect(signTx).toHaveBeenCalledOnce();
-    expect(sendTransaction).toHaveBeenCalledOnce();
-    expect(pollTransaction).toHaveBeenCalledWith(TX_HASH, { attempts: 20 });
+    expect(rpcStub.sendTransaction).toHaveBeenCalledOnce();
+    expect(rpcStub.pollTransaction).toHaveBeenCalledWith(TX_HASH, { attempts: 20 });
     expect(result).toEqual({ txHash: TX_HASH, proposalId: 77 });
     expect(MOCK_PROPOSALS).toHaveLength(originalCount);
   });
 
   it('decodes proposal status from the contract response', async () => {
-    simulateTransaction.mockResolvedValueOnce({
-      result: {
-        retval: nativeToScVal([
+    vi.spyOn(rpc.Server.prototype, 'getLatestLedger').mockResolvedValue({
+      sequence: 1000,
+    } as never);
+    vi.spyOn(rpc.Server.prototype, 'getEvents').mockResolvedValue({
+      events: [],
+      cursor: '',
+      latestLedger: 1000,
+    } as never);
+    vi.spyOn(rpc.Server.prototype, 'simulateTransaction').mockResolvedValue(
+      governanceSimulationSuccess(
+        nativeToScVal([
           {
             id: 77n,
             action_type: { UpdateFeeRate: [30] },
@@ -81,9 +81,9 @@ describe('governance Soroban contract boundary', () => {
             votes_against: 150n,
             eta_ledger: 0,
           },
-        ]),
-      },
-    } as never);
+        ])
+      ) as never
+    );
 
     const proposals = await fetchProposals();
     expect(proposals).toHaveLength(1);
@@ -97,21 +97,24 @@ describe('governance Soroban contract boundary', () => {
   });
 
   it('surfaces an on-chain submission failure and does not report a success hash', async () => {
-    sendTransaction.mockResolvedValueOnce({ status: 'ERROR', hash: TX_HASH } as never);
+    establishGovernanceTestSession(SIGNER);
+    const rpcStub = stubProposalRpc({ proposalId: 77, txHash: TX_HASH, finalStatus: 'FAILED' });
+    rpcStub.sendTransaction.mockResolvedValueOnce({ status: 'ERROR', hash: TX_HASH } as never);
     const signTx = vi.fn(async (xdr: string) => xdr);
 
     await expect(
       createProposal(
         {
           formType: 'FeeRate',
-          title: 'Update the fee',
-          description: 'Set the fee to 30 basis points.',
-          newValueBps: 30,
+          title: 'Update the fee to 35',
+          description: 'Set the fee to 35 basis points.',
+          newValueBps: 35,
         },
         SIGNER,
-        signTx
+        signTx,
+        { simulate: async () => ({ success: true }), context: PROPOSAL_CONTEXT }
       )
     ).rejects.toThrow(/submission failed with status ERROR/i);
-    expect(pollTransaction).not.toHaveBeenCalled();
+    expect(rpcStub.pollTransaction).not.toHaveBeenCalled();
   });
 });

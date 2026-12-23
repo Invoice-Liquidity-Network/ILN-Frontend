@@ -134,5 +134,4 @@ describe('AdminConfirmDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Pause protocol' }));
     expect(DEFAULT_PROPS.onConfirm).toHaveBeenCalledTimes(1);
   });
-
 });

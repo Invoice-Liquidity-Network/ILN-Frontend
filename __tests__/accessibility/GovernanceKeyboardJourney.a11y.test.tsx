@@ -18,7 +18,7 @@ import ProposalDetailPage from '../../app/governance/[id]/page';
 import { useWallet } from '@/context/WalletContext';
 import { useTransaction } from '@/hooks/useTransaction';
 import { useToast } from '@/context/ToastContext';
-import { fetchProposal } from '@/utils/governance';
+import { fetchProposal, getVotingPower } from '@/utils/governance';
 
 vi.mock('next/navigation', () => ({
   useParams: vi.fn(() => ({ id: '3' })),
@@ -56,6 +56,7 @@ vi.mock('@/utils/governance', async () => {
     ...actual,
     fetchProposal: vi.fn(),
     executeProposal: vi.fn(),
+    getVotingPower: vi.fn(),
   };
 });
 
@@ -63,6 +64,7 @@ const mockUseWallet = useWallet as unknown as vi.Mock;
 const mockUseTransaction = useTransaction as unknown as vi.Mock;
 const mockUseToast = useToast as unknown as vi.Mock;
 const mockFetchProposal = fetchProposal as unknown as vi.Mock;
+const mockGetVotingPower = getVotingPower as unknown as vi.Mock;
 // Mirrors the real `useTransaction.execute`, which catches the operation's
 // failure, reports it through a toast and returns null. Without the catch a
 // rejected governance write (e.g. a typed GovernanceTxError) escapes as an
@@ -109,6 +111,7 @@ beforeEach(() => {
     signingModal: null,
   });
   mockFetchProposal.mockResolvedValue(activeProposal);
+  mockGetVotingPower.mockResolvedValue(100);
 });
 
 describe('Keyboard governance voting journey (#1126)', () => {

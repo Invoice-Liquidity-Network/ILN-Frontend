@@ -9,4 +9,3 @@ describe('typed governance adapter', () => {
     expect(adapter.vote).toEqual(expect.any(Function));
   });
 });
-

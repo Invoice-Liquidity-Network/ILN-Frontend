@@ -150,7 +150,12 @@ const eslintConfig = defineConfig([
   // Allow `any` in tests temporarily to unblock commits; replace with proper
   // typings later as a follow-up task.
   {
-    files: ['**/__tests__/**', '**/*.test.*', '**/*.spec.*', '**/*.stories.*'],
+    files: [
+      '**/__tests__/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}',
+      '**/*.test.{js,jsx,mjs,cjs,ts,tsx,mts,cts}',
+      '**/*.spec.{js,jsx,mjs,cjs,ts,tsx,mts,cts}',
+      '**/*.stories.{js,jsx,mjs,cjs,ts,tsx,mts,cts}',
+    ],
     rules: {
       '@typescript-eslint/no-explicit-any': 'off',
       '@typescript-eslint/no-unused-vars': 'off',

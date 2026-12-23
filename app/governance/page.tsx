@@ -96,9 +96,9 @@ function ProposalCard({ proposal }: { proposal: Proposal }) {
         <span className="text-xs text-on-surface-variant shrink-0">#{proposal.id}</span>
       </div>
 
-      <h3 className="text-base font-semibold text-on-surface group-hover:text-primary transition-colors mb-2 leading-snug">
+      <h2 className="text-base font-semibold text-on-surface group-hover:text-primary transition-colors mb-2 leading-snug">
         {proposal.title}
-      </h3>
+      </h2>
       <div className="mb-3 grid grid-cols-1 gap-2 rounded-xl bg-surface-container p-3 text-xs text-on-surface-variant">
         <div className="flex items-center justify-between gap-3">
           <span>Proposer</span>
@@ -318,8 +318,13 @@ export default function GovernancePage() {
 
           <ErrorBoundary onRetry={() => void load()}>
             {error ? (
-              <div className="rounded-2xl border border-error/30 bg-error/10 p-8 text-center" role="alert">
-                <span className="material-symbols-outlined text-4xl text-error block mb-2">cloud_off</span>
+              <div
+                className="rounded-2xl border border-error/30 bg-error/10 p-8 text-center"
+                role="alert"
+              >
+                <span className="material-symbols-outlined text-4xl text-error block mb-2">
+                  cloud_off
+                </span>
                 <h3 className="text-lg font-bold text-error">Governance Data Unavailable</h3>
                 <p className="mt-1 text-sm text-on-surface-variant">
                   {error.includes('GOVERNANCE_READ_UNAVAILABLE')

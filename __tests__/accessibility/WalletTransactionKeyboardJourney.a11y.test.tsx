@@ -78,9 +78,11 @@ function TransactionPreviewHarness() {
       <button
         type="button"
         onClick={() => {
-          void requestPreview(
+          requestPreview(
             'AAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='
-          );
+          ).catch(() => {
+            // Cancelling the preview rejects the request; the journey only checks focus.
+          });
         }}
       >
         Pay invoice

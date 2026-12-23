@@ -8,6 +8,30 @@ vi.mock('@/utils/soroban', () => ({
   getReputation: (...args: unknown[]) => getReputationMock(...args),
 }));
 
+vi.mock('@/hooks/queries', () => ({
+  useReputation: (address: string) => {
+    const [state, setState] = React.useState<{
+      data: unknown;
+      isLoading: boolean;
+      isError: boolean;
+      error: Error | null;
+    }>({ data: undefined, isLoading: true, isError: false, error: null });
+    const load = React.useCallback(async () => {
+      setState((prev) => ({ ...prev, isLoading: true, isError: false, error: null }));
+      try {
+        const data = await getReputationMock(address);
+        setState({ data, isLoading: false, isError: false, error: null });
+      } catch (error) {
+        setState({ data: undefined, isLoading: false, isError: true, error: error as Error });
+      }
+    }, [address]);
+    React.useEffect(() => {
+      void load();
+    }, [load]);
+    return { ...state, refetch: load };
+  },
+}));
+
 describe('PayerReputationCard', () => {
   beforeEach(() => {
     getReputationMock.mockReset();

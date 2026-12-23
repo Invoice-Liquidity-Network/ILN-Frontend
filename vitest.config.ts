@@ -20,7 +20,7 @@ export default defineConfig({
     // run by `pnpm test:e2e`. They match Vitest's default include glob, so they
     // must be excluded here or Playwright throws
     // "Playwright Test did not expect test.describe() to be called here".
-    exclude: [...configDefaults.exclude, 'e2e/**'],
+    exclude: [...configDefaults.exclude, 'e2e/**', 'scripts/__tests__/**'],
     // A handful of suites render large trees (LP dashboard, activity heatmap,
     // full page routes). The 5s default is tight enough that they flake on a
     // loaded runner - especially under `--coverage`, which instruments every

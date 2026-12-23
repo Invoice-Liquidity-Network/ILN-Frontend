@@ -89,7 +89,8 @@ export function reconcileProtocolTotals(
       field: 'ledger/asOf',
       expected: 'valid ledger or ISO timestamp on both snapshots',
       actual: null,
-      message: 'Cannot reconcile snapshots without a shared ledger sequence or valid asOf timestamp.',
+      message:
+        'Cannot reconcile snapshots without a shared ledger sequence or valid asOf timestamp.',
     });
   } else if (hasLedgers && ledgerDelta! > maxLedgerDelta) {
     discrepancies.push({

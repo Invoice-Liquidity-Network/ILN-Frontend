@@ -24,7 +24,7 @@ signature and returned unsigned transaction XDR from its signer.
 2. Request namespaces for Stellar:
    - `stellar:pubnet` (mainnet passphrase, `stellar_signXDR`)
    - `stellar:testnet` (testnet passphrase, `stellar_signXDR`)
-   The namespace advertises only the methods and chains ILN uses.
+     The namespace advertises only the methods and chains ILN uses.
 3. Pairing:
    - Create a real session proposal with the relay project ID.
    - Render the real `wc:` pairing URI (`symKey` and `topic` come from the SDK,

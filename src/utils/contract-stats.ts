@@ -4,12 +4,10 @@ import { TESTNET_USDC_TOKEN_ID, TESTNET_EURC_TOKEN_ID, TESTNET_XLM_TOKEN_ID } fr
 import { fetchProtocolContractEvents } from '@/lib/fetch-protocol-contract-events';
 import type { ParsedContractEvent } from '@/lib/contract-events';
 import { computeDisputeRateMetrics, type DisputeRateMetrics } from '@/utils/dispute-rate';
+import { createFinancialProvenance, type FinancialProvenance } from '@/utils/financial-display';
 import type { MetricProvenance } from '@/utils/financial-metrics';
 import { toWholeUnits } from '@/utils/financial-metrics';
-import {
-  DEFAULT_INDEXER_STALE_AFTER_MS,
-  type IndexerFreshness,
-} from '@/lib/indexer/freshness';
+import { DEFAULT_INDEXER_STALE_AFTER_MS, type IndexerFreshness } from '@/lib/indexer/freshness';
 
 const FUNDED_STATUSES = new Set(['Funded', 'PartiallyFunded', 'Paid', 'Defaulted']);
 
@@ -47,6 +45,7 @@ export interface ContractStats {
   daily_volume: DailyVolumeBucket[];
   dispute_rate: DisputeRateMetrics;
   provenance?: MetricProvenance;
+  financial_provenance?: FinancialProvenance;
   /** Indexer ledger and timestamp freshness metadata (#1279). */
   indexerFreshness?: IndexerFreshness;
 }
@@ -207,6 +206,7 @@ export async function get_contract_stats(): Promise<ContractStats> {
     volume_by_token,
     daily_volume: buildHistoricalVolume(invoices, 90),
     dispute_rate: computeDisputeRateMetrics(contractEvents),
+    financial_provenance: createFinancialProvenance('reference-rate'),
     provenance: {
       source: 'derived',
       asOf: new Date().toISOString(),

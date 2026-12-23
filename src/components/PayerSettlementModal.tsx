@@ -43,12 +43,6 @@ export default function PayerSettlementModal({
   }, [onClose, submitting]);
   const modalRef = useFocusTrap<HTMLDivElement>(isOpen, handleEscape);
 
-  const isPastDue = useMemo(() => {
-    if (!invoice.due_date) return false;
-    const nowSeconds = BigInt(Math.floor(Date.now() / 1000));
-    return nowSeconds > invoice.due_date;
-  }, [invoice.due_date]);
-
   const amountToPay = useMemo(() => {
     if (payFull) return invoice.amount;
     try {

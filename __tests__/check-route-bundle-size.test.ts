@@ -23,6 +23,7 @@ describe('route bundle and runtime dependency budget check', () => {
 
   function createFixture(options: {
     manifest?: Record<string, unknown>;
+    routeBundleStats?: unknown[];
     chunks?: Record<string, number>;
     dependencies?: Record<string, string>;
   }): string {
@@ -39,6 +40,14 @@ describe('route bundle and runtime dependency budget check', () => {
       writeFileSync(
         path.join(root, '.next', 'app-build-manifest.json'),
         JSON.stringify(options.manifest)
+      );
+    }
+
+    if (options.routeBundleStats) {
+      mkdirSync(path.join(root, '.next', 'diagnostics'), { recursive: true });
+      writeFileSync(
+        path.join(root, '.next', 'diagnostics', 'route-bundle-stats.json'),
+        JSON.stringify(options.routeBundleStats)
       );
     }
 
@@ -171,6 +180,31 @@ describe('route bundle and runtime dependency budget check', () => {
     expect(report.withinBudget).toBe(false);
     expect(report.dependencyAudit.passed).toBe(false);
     expect(report.passed).toBe(false);
+  });
+
+  it('falls back to Turbopack route-bundle-stats excluding chunks shared by every route', () => {
+    const root = createFixture({
+      routeBundleStats: [
+        { route: '/', firstLoadChunkPaths: ['.next/static/chunks/common.js'] },
+        {
+          route: '/governance',
+          firstLoadChunkPaths: ['.next/static/chunks/common.js', '.next/static/chunks/gov.js'],
+        },
+      ],
+      chunks: {
+        'static/chunks/common.js': 900 * 1024,
+        'static/chunks/gov.js': 200 * 1024,
+      },
+    });
+
+    const report = runBudgetAndDependencyCheck({ cwd: root });
+    expect(report.withinBudget).toBe(true);
+    expect(report.passed).toBe(true);
+    expect(report.results.find((entry) => entry.route === '/governance')).toMatchObject({
+      found: true,
+      bytes: 200 * 1024,
+      withinBudget: true,
+    });
   });
 
   it('throws when the Next.js build manifest is missing outside deps-only mode', () => {

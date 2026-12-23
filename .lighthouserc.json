@@ -85,13 +85,13 @@
         {
           "matchingUrlPattern": "http://localhost:3000/lp$",
           "assertions": {
-            "categories:accessibility": ["error", { "minScore": 0.90 }]
+            "categories:accessibility": ["error", { "minScore": 0.9 }]
           }
         },
         {
           "matchingUrlPattern": "http://localhost:3000/governance$",
           "assertions": {
-            "categories:accessibility": ["error", { "minScore": 0.90 }]
+            "categories:accessibility": ["error", { "minScore": 0.9 }]
           }
         }
       ]

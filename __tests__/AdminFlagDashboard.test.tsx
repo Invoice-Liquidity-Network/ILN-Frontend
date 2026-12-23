@@ -245,9 +245,7 @@ describe('AdminFlagDashboard', () => {
 
     it('includes flag_count in the flags.viewed metadata', () => {
       render(<AdminFlagDashboard />);
-      const call = mockLogAdminAction.mock.calls.find(
-        ([p]) => p.action === 'flags.viewed'
-      );
+      const call = mockLogAdminAction.mock.calls.find(([p]) => p.action === 'flags.viewed');
       expect(call).toBeDefined();
       expect(call![0].metadata?.flag_count).toBe(3);
     });
@@ -255,9 +253,7 @@ describe('AdminFlagDashboard', () => {
     it('does not call logAdminAction when a non-admin visits the page', () => {
       mockWallet.address = 'GNON_ADMIN_XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX';
       render(<AdminFlagDashboard />);
-      const auditCalls = mockLogAdminAction.mock.calls.filter(
-        ([p]) => p.action === 'flags.viewed'
-      );
+      const auditCalls = mockLogAdminAction.mock.calls.filter(([p]) => p.action === 'flags.viewed');
       expect(auditCalls.length).toBe(0);
     });
 

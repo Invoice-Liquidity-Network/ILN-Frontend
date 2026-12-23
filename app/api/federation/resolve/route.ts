@@ -40,10 +40,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Invalid Stellar address' }, { status: 400 });
     }
     const name = await resolveVerifiedName(q);
-    return NextResponse.json(
-      { name },
-      { headers: { 'Cache-Control': 'private, max-age=60' } }
-    );
+    return NextResponse.json({ name }, { headers: { 'Cache-Control': 'private, max-age=60' } });
   }
 
   return NextResponse.json({ error: 'Unsupported federation lookup type' }, { status: 400 });

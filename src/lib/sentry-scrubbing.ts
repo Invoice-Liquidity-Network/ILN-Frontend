@@ -178,10 +178,7 @@ export function scrubSensitiveString(input: string): string {
   );
 
   // 6. PII: email addresses, IPv4 addresses, and phone numbers.
-  result = result.replace(
-    /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,
-    REDACTED_PII
-  );
+  result = result.replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, REDACTED_PII);
   result = result.replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, REDACTED_PII);
   result = result.replace(/(?<!\w)\+?\d[\d\s().-]{8,}\d(?!\w)/g, REDACTED_PII);
 

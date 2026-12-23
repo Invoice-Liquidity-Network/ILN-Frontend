@@ -5,7 +5,10 @@
  */
 
 /** True when an unfunded invoice's due date has passed on the ledger clock. */
-export function isPastDue(dueDateSeconds: bigint | number, ledgerCloseTimeSeconds: number): boolean {
+export function isPastDue(
+  dueDateSeconds: bigint | number,
+  ledgerCloseTimeSeconds: number
+): boolean {
   return ledgerCloseTimeSeconds > Number(dueDateSeconds);
 }
 

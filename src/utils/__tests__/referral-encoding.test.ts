@@ -3,8 +3,11 @@ import { scValToNative } from '@stellar/stellar-sdk';
 import { encodeReferralCode } from '../soroban';
 
 const NONE = encodeReferralCode(null).toXDR('base64');
-const decode = (code: string) =>
-  Buffer.from(scValToNative(encodeReferralCode(code))[0]).toString('latin1');
+const decode = (code: string) => {
+  const native = scValToNative(encodeReferralCode(code)) as [string, Uint8Array];
+  expect(native[0]).toBe('Present');
+  return Buffer.from(native[1]).toString('latin1');
+};
 
 describe('encodeReferralCode', () => {
   it('round-trips a canonical code, zero-padded to 32 bytes', () => {

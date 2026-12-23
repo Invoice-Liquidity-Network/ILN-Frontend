@@ -1,12 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  fundInvoice,
-  getAllInvoices,
-  getInvoice,
-  Invoice,
-} from '@/utils/soroban';
+import { fundInvoice, getAllInvoices, getInvoice, Invoice } from '@/utils/soroban';
 import { useWallet } from '@/context/WalletContext';
 import { useTransaction } from '@/hooks/useTransaction';
 import { isContractEventStreamingActive } from '@/lib/contract-event-stream-state';
@@ -16,7 +11,7 @@ import { createFinancialQueryConfig } from './defaultConfig';
 const TERMINAL_STATUSES = ['Paid', 'Defaulted', 'Cancelled', 'Expired'];
 
 export function useInvoices() {
-  return useQuery({
+  return useQuery<Invoice[], Error>({
     queryKey: invoiceKeys.all,
     queryFn: getAllInvoices,
     ...createFinancialQueryConfig({
@@ -37,7 +32,7 @@ export function useInvoices() {
 }
 
 export function useInvoice(id: bigint | null) {
-  return useQuery({
+  return useQuery<Invoice, Error>({
     queryKey: invoiceKeys.detail(id),
     queryFn: () => (id ? getInvoice(id) : Promise.reject('Invalid ID')),
     enabled: !!id,

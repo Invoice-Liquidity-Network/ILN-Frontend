@@ -5,11 +5,14 @@
  * for governance and financial routes (Issues #1152, #1357).
  *
  * Data sources & source of truth:
- * - `.next/app-build-manifest.json` (Next.js App Router JS chunks per route)
+ * - `.next/app-build-manifest.json` (webpack App Router JS chunks per route), or
+ *   `.next/diagnostics/route-bundle-stats.json` (Next.js 16 Turbopack per-route
+ *   first-load chunks; shared chunks loaded by every route are excluded so the
+ *   result matches the route-specific app-build-manifest semantics)
  * - `package.json` (`dependencies` map for browser/runtime dependency audit)
  *
  * Failure behavior:
- * - Exits 1 when `.next/app-build-manifest.json` is missing/unreadable (unless `--deps-only`).
+ * - Exits 1 when the build manifest is missing/unreadable (unless `--deps-only`).
  * - Exits 1 when any budgeted governance or financial route exceeds its byte budget.
  * - Exits 1 when `package.json` `dependencies` introduces an unsafe runtime package
  *   (server-only DB/shell/eval/browser-automation packages) or an unpinned/remote
@@ -24,7 +27,7 @@
  * Exit codes: 0 = every route within budget and runtime dependencies approved,
  *             1 = route over budget, unsafe dependency detected, or manifest missing.
  */
-import { readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import path, { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -188,6 +191,55 @@ export function auditRuntimeDependencies(packageJson) {
   };
 }
 
+/**
+ * Converts Next.js 16 Turbopack's `diagnostics/route-bundle-stats.json` into
+ * the `app-build-manifest.json` shape consumed by `evaluateRouteBudgets`.
+ * Chunks loaded by every route are framework/runtime shared chunks rather than
+ * route-attributable chunks, so they are excluded from each route's total.
+ */
+export function turbopackStatsToManifest(stats) {
+  if (!Array.isArray(stats)) {
+    throw new Error('route-bundle-stats.json must contain an array of route entries.');
+  }
+
+  const routes = stats.filter(
+    (entry) => entry && typeof entry.route === 'string' && Array.isArray(entry.firstLoadChunkPaths)
+  );
+
+  const routeCounts = new Map();
+  for (const entry of routes) {
+    for (const chunkPath of new Set(entry.firstLoadChunkPaths)) {
+      routeCounts.set(chunkPath, (routeCounts.get(chunkPath) ?? 0) + 1);
+    }
+  }
+
+  const sharedChunks = new Set(
+    [...routeCounts.entries()]
+      .filter(([, count]) => count === routes.length)
+      .map(([chunkPath]) => chunkPath)
+  );
+
+  const normalizeChunkPath = (chunkPath) =>
+    String(chunkPath)
+      .replace(/\\/g, '/')
+      .replace(/^\.\//, '')
+      .replace(/^\.next\//, '')
+      .replace(/^\/_next\//, '');
+
+  const pages = {};
+  for (const entry of routes) {
+    const route = entry.route === '/' ? '/page' : `${entry.route.replace(/\/$/, '')}/page`;
+    pages[route] = [...new Set(entry.firstLoadChunkPaths)]
+      .filter(
+        (chunkPath) =>
+          typeof chunkPath === 'string' && chunkPath.endsWith('.js') && !sharedChunks.has(chunkPath)
+      )
+      .map(normalizeChunkPath);
+  }
+
+  return { pages };
+}
+
 export function runBudgetAndDependencyCheck({
   cwd = process.cwd(),
   buildDir = '.next',
@@ -208,7 +260,15 @@ export function runBudgetAndDependencyCheck({
   }
 
   const manifestPath = join(cwd, buildDir, 'app-build-manifest.json');
-  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  const statsPath = join(cwd, buildDir, 'diagnostics', 'route-bundle-stats.json');
+  let manifest;
+  if (existsSync(manifestPath)) {
+    manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  } else if (existsSync(statsPath)) {
+    manifest = turbopackStatsToManifest(JSON.parse(readFileSync(statsPath, 'utf8')));
+  } else {
+    throw new Error(`Missing ${manifestPath} and ${statsPath}. Run \`pnpm run build\` first.`);
+  }
   const { results, withinBudget } = evaluateRouteBudgets(manifest, { cwd, buildDir, budgets });
 
   return {
@@ -252,9 +312,7 @@ function main() {
     );
   } else {
     if (!depsOnly) {
-      console.log(
-        '📦 Governance & financial route bundle budget (CI-parity: app-build-manifest.json JS chunks)'
-      );
+      console.log('📦 Governance & financial route bundle budget (CI-parity: route JS chunks)');
       for (const r of report.results) {
         if (!r.found) {
           console.log(`${r.route}: not found in this build (route renamed or removed?)`);

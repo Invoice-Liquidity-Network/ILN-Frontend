@@ -175,7 +175,9 @@ Exit code 0 means within budget; 1 means exceeded or the build output is missing
 The aggregate 6.5 MB budget above is too coarse to catch a regression
 isolated to one route group — a 200 KB regression in `/governance` barely
 moves a 6.5 MB total. `scripts/check-route-bundle-size.mjs` reads
-`.next/app-build-manifest.json` after a build and sums the JS chunks Next
+`.next/app-build-manifest.json` after a build (or falls back to
+`.next/diagnostics/route-bundle-stats.json` for Next.js 16 Turbopack builds,
+excluding chunks shared by every route) and sums the JS chunks Next
 attributes to each governance route (`/governance`, `/governance/[id]`,
 `/governance/new`, `/governance/how-it-works`), failing if any one of them
 exceeds its own 400 KB (300 KB for the static how-it-works page) budget.

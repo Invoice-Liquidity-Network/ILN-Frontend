@@ -1,3 +1,4 @@
+/* eslint-disable no-console -- CLI script: stdout is its interface. */
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -10,9 +11,12 @@ const failures = [];
 for (const file of files) {
   if (allow.has(file)) continue;
   const text = fs.readFileSync(path.join(dir, file), 'utf8');
-  const hasPullRequest = /^  pull_request:\s*$/m.test(text) || /^on:\s*\n(?:.*\n)*?\s+pull_request:/m.test(text);
+  const hasPullRequest =
+    /^  pull_request:\s*$/m.test(text) || /^on:\s*\n(?:.*\n)*?\s+pull_request:/m.test(text);
   if (!hasPullRequest) continue;
-  const hasDev = new RegExp(`branches:\\s*\\[[^\\]]*\\b${defaultBranch}\\b[^\\]]*\\]`).test(text) || new RegExp(`-\\s*${defaultBranch}\\b`).test(text);
+  const hasDev =
+    new RegExp(`branches:\\s*\\[[^\\]]*\\b${defaultBranch}\\b[^\\]]*\\]`).test(text) ||
+    new RegExp(`-\\s*${defaultBranch}\\b`).test(text);
   if (!hasDev) failures.push(file);
 }
 

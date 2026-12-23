@@ -49,13 +49,13 @@ Scope: `src/components/NotificationBell.tsx`, `src/hooks/useLPSettings.ts`,
 
 ## Observable behavior
 
-| Case | Behavior |
-| --- | --- |
-| Normal | Connected wallet loads its own key merged over defaults; updates persist to that key and keep existing Supabase sync. Bell polls only for the connected wallet. |
-| Repeated | Repeated updates merge categories/booleans and overwrite only the active wallet key; same-wallet `storage` events refresh that wallet. No duplicate storage key or shadow preference state is written. |
-| Unauthorized / unauthenticated | No connected wallet: defaults are returned in memory, `updateNotificationPreferences` is a no-op (no localStorage write, no Supabase call), and the bell renders nothing and does not fetch. |
-| Stale / wallet switch | Wallet A preferences are never returned for wallet B; B starts from defaults until its own key loads. Bell closes an open drawer, clears degraded state, and drops A's announcement. A stale in-flight poll is ignored. |
-| Interrupted / corrupt | Malformed legacy or wallet-scoped JSON falls back to defaults and logs; storage quota/write exceptions keep in-memory state and log; Supabase errors log as before. |
+| Case                           | Behavior                                                                                                                                                                                                                |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Normal                         | Connected wallet loads its own key merged over defaults; updates persist to that key and keep existing Supabase sync. Bell polls only for the connected wallet.                                                         |
+| Repeated                       | Repeated updates merge categories/booleans and overwrite only the active wallet key; same-wallet `storage` events refresh that wallet. No duplicate storage key or shadow preference state is written.                  |
+| Unauthorized / unauthenticated | No connected wallet: defaults are returned in memory, `updateNotificationPreferences` is a no-op (no localStorage write, no Supabase call), and the bell renders nothing and does not fetch.                            |
+| Stale / wallet switch          | Wallet A preferences are never returned for wallet B; B starts from defaults until its own key loads. Bell closes an open drawer, clears degraded state, and drops A's announcement. A stale in-flight poll is ignored. |
+| Interrupted / corrupt          | Malformed legacy or wallet-scoped JSON falls back to defaults and logs; storage quota/write exceptions keep in-memory state and log; Supabase errors log as before.                                                     |
 
 ## Migration and compatibility
 

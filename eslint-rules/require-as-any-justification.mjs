@@ -75,10 +75,7 @@ export const requireAsAnyJustification = {
         if (endLine === node.loc.start.line - 1) return true;
         if (asLine !== null && endLine === asLine - 1) return true;
         // Trailing comment on the same line, before the operand or the `as`.
-        if (
-          endLine === node.loc.start.line &&
-          comment.loc.end.column <= node.loc.start.column
-        )
+        if (endLine === node.loc.start.line && comment.loc.end.column <= node.loc.start.column)
           return true;
         if (asLine !== null && endLine === asLine && comment.loc.end.column <= asColumn)
           return true;

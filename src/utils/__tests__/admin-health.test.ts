@@ -7,6 +7,7 @@ import {
 } from '../admin-health';
 import { GOVERNANCE_ADMIN_ADDRESS } from '@/constants';
 import { GovernanceTxError } from '@/lib/governance-tx';
+import { Account, rpc, SorobanDataBuilder, nativeToScVal } from '@stellar/stellar-sdk';
 
 const getAllInvoicesMock = vi.fn();
 const getNativeXlmBalanceMock = vi.fn();
@@ -54,21 +55,29 @@ describe('fetchProtocolHealth', () => {
     ]);
     fetchProposalsMock.mockResolvedValue([
       { id: 1, status: 'Active' },
-      { id: 2, status: 'Pending' },
+      { id: 2, status: 'Active' },
       { id: 3, status: 'Passed', executableAfter: now - 10 },
       { id: 4, status: 'Passed', executableAfter: now + 1000 },
       { id: 5, status: 'Passed' },
       { id: 6, status: 'Rejected' },
     ]);
     getNativeXlmBalanceMock.mockResolvedValue(5_000_000_000n);
+    const simulate = vi.spyOn(rpc.Server.prototype, 'simulateTransaction').mockResolvedValue({
+      transactionData: new SorobanDataBuilder(),
+      result: { auth: [], retval: nativeToScVal(false) },
+    } as any);
 
-    const health = await fetchProtocolHealth();
+    try {
+      const health = await fetchProtocolHealth();
 
-    expect(health.disputedInvoices).toHaveLength(1);
-    expect(health.pendingProposals).toHaveLength(2);
-    expect(health.readyProposals.map((p) => p.id)).toEqual([3, 5]);
-    expect(health.treasuryBalanceStroops).toBe(5_000_000_000n);
-    expect(health.paused).toBe(false);
+      expect(health.disputedInvoices).toHaveLength(1);
+      expect(health.pendingProposals).toHaveLength(2);
+      expect(health.readyProposals.map((p) => p.id)).toEqual([3, 5]);
+      expect(health.treasuryBalanceStroops).toBe(5_000_000_000n);
+      expect(health.paused).toBe(false);
+    } finally {
+      simulate.mockRestore();
+    }
   });
 
   it('falls back to a zero treasury balance when the balance fetch fails', async () => {
@@ -82,19 +91,38 @@ describe('fetchProtocolHealth', () => {
 });
 
 describe('setProtocolPaused / fetchProtocolHealth interplay', () => {
-  it('persists the paused flag across calls', async () => {
+  it('returns the paused flag and network tx hash for an admin call', async () => {
     getAllInvoicesMock.mockResolvedValue([]);
     fetchProposalsMock.mockResolvedValue([]);
     getNativeXlmBalanceMock.mockResolvedValue(0n);
+    const getAccount = vi
+      .spyOn(rpc.Server.prototype, 'getAccount')
+      .mockResolvedValue(new Account(GOVERNANCE_ADMIN_ADDRESS, '0'));
+    const prepare = vi
+      .spyOn(rpc.Server.prototype, 'prepareTransaction')
+      .mockImplementation(async (tx) => tx as any);
+    const send = vi
+      .spyOn(rpc.Server.prototype, 'sendTransaction')
+      .mockResolvedValue({ hash: 'pause-tx-hash' } as any);
+    const simulate = vi.spyOn(rpc.Server.prototype, 'simulateTransaction').mockResolvedValue({
+      transactionData: new SorobanDataBuilder(),
+      result: { auth: [], retval: nativeToScVal(true) },
+    } as any);
 
-    const result = await setProtocolPaused(true, GOVERNANCE_ADMIN_ADDRESS, vi.fn());
-    expect(result.paused).toBe(true);
-    expect(result.txHash).toEqual(expect.any(String));
+    try {
+      const signTx = vi.fn(async (xdr: string) => xdr);
+      const result = await setProtocolPaused(true, GOVERNANCE_ADMIN_ADDRESS, signTx);
+      expect(result.paused).toBe(true);
+      expect(result.txHash).toBe('pause-tx-hash');
 
-    const health = await fetchProtocolHealth();
-    expect(health.paused).toBe(true);
-
-    await setProtocolPaused(false, GOVERNANCE_ADMIN_ADDRESS, vi.fn());
+      const health = await fetchProtocolHealth();
+      expect(health.paused).toBe(true);
+    } finally {
+      getAccount.mockRestore();
+      prepare.mockRestore();
+      send.mockRestore();
+      simulate.mockRestore();
+    }
   });
 });
 
@@ -143,16 +171,14 @@ describe('executeReadyProposals', () => {
   });
 
   it('stops after a wallet rejection and skips remaining proposals', async () => {
-    executeProposalMock
-      .mockResolvedValueOnce('tx-1')
-      .mockRejectedValueOnce(
-        new GovernanceTxError({
-          code: 'USER_REJECTED',
-          phase: 'signing',
-          message: 'USER_REJECTED',
-          remediation: 'Signature declined in wallet.',
-        })
-      );
+    executeProposalMock.mockResolvedValueOnce('tx-1').mockRejectedValueOnce(
+      new GovernanceTxError({
+        code: 'USER_REJECTED',
+        phase: 'signing',
+        message: 'USER_REJECTED',
+        remediation: 'Signature declined in wallet.',
+      })
+    );
     const proposals = [{ id: 1 }, { id: 2 }, { id: 3 }] as any;
 
     const results = await executeReadyProposals(proposals, GOVERNANCE_ADMIN_ADDRESS, vi.fn());

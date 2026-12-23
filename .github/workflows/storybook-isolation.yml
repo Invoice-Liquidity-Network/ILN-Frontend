@@ -43,7 +43,12 @@ jobs:
         env:
           NODE_OPTIONS: '--max_old_space_size=4096'
 
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
       - name: Run Storybook interaction tests
+        env:
+          STORYBOOK_TESTS: '1'
         run: pnpm test -- --project storybook
 
       # ── Static checks (fast, no build required) ─────────────────────────────

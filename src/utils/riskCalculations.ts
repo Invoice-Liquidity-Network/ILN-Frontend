@@ -132,7 +132,7 @@ export function calculatePortfolioRiskMetrics(invoiceRisks: InvoiceRiskDetail[])
  */
 export function generateRiskTrendData(
   invoiceRisks: InvoiceRiskDetail[],
-  days: number = 30
+  _days: number = 30
 ): RiskTrendData[] {
   // TODO: Integrate with verified indexer or contract-derived time-series data
   // Currently returning empty to prevent misleading synthetic trends

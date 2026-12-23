@@ -1,6 +1,7 @@
 #!/usr/bin/env tsx
+/* eslint-disable no-console -- CLI script: stdout is its interface. */
 import { getProtocolStatus } from '../src/utils/soroban';
-import { reportComponentStatus, getIncidentHistory } from '../src/lib/instatus';
+import { reportComponentStatus } from '../src/lib/instatus';
 import { routeAlert } from '../src/lib/alert-routing';
 
 const SMART_CONTRACT_COMPONENT_ID = process.env.INSTATUS_SMARTCONTRACTS_COMPONENT_ID;
@@ -8,7 +9,9 @@ const MANUAL_OVERRIDE = process.env.SMART_CONTRACT_MANUAL_OVERRIDE === 'true';
 
 async function main() {
   if (MANUAL_OVERRIDE) {
-    console.log('SMART_CONTRACT_MANUAL_OVERRIDE is true; skipping automated health check to retain manual override.');
+    console.log(
+      'SMART_CONTRACT_MANUAL_OVERRIDE is true; skipping automated health check to retain manual override.'
+    );
     process.exit(0);
   }
 
@@ -23,7 +26,7 @@ async function main() {
   try {
     const status = await getProtocolStatus();
     passed = true;
-    message = status.paused 
+    message = status.paused
       ? 'Smart contract is reachable but currently paused.'
       : 'Smart contract is fully operational and reachable.';
   } catch (error: any) {
@@ -42,7 +45,10 @@ async function main() {
   if (!instatusResult.ok) {
     console.error('Instatus report failed:', instatusResult.error);
   } else {
-    console.log('Instatus report ok', instatusResult.incidentId ? `(incident ${instatusResult.incidentId})` : '');
+    console.log(
+      'Instatus report ok',
+      instatusResult.incidentId ? `(incident ${instatusResult.incidentId})` : ''
+    );
   }
 
   if (!passed) {
@@ -52,9 +58,11 @@ async function main() {
       severity: 'critical',
       summary: message,
       source: 'smart-contract-health-check',
-      detail: { runUrl: process.env.GITHUB_SERVER_URL
-        ? `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`
-        : undefined },
+      detail: {
+        runUrl: process.env.GITHUB_SERVER_URL
+          ? `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`
+          : undefined,
+      },
     });
     if (!alertResult.routed) {
       console.error('Alert routing failed:', alertResult.error);

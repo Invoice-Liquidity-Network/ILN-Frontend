@@ -58,9 +58,7 @@ async function storePrivateContact(email: string | undefined): Promise<string | 
   const contactId = randomUUID();
   try {
     const supabase = getSupabaseAdmin();
-    const { error } = await supabase
-      .from('feedback_contacts')
-      .insert({ id: contactId, email });
+    const { error } = await supabase.from('feedback_contacts').insert({ id: contactId, email });
     if (error) {
       console.error('Failed to store feedback contact');
       return null;

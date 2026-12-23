@@ -116,7 +116,9 @@ test.describe('Frontend-Indexer Stats Reconciliation', () => {
       }
 
       await expect(staleBanner).toContainText(/540,000/);
-      await expect(page.getByText(/Live overview of the Invoice Liquidity Network/i)).toHaveCount(0);
+      await expect(page.getByText(/Live overview of the Invoice Liquidity Network/i)).toHaveCount(
+        0
+      );
     });
   });
 

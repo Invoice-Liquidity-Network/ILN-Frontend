@@ -1,3 +1,4 @@
+/* eslint-disable no-console -- CLI script: stdout is its interface. */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

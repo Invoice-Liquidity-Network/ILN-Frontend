@@ -33,6 +33,7 @@ import AdminHealthDashboard from '@/app/admin/page';
 const adminAddress = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
 const walletState = {
   address: adminAddress as string | null,
+  isConnected: true,
   signTx: vi.fn(),
 };
 const txState = { error: null as string | null, loading: false };
@@ -43,10 +44,19 @@ const mockExecute = vi.fn();
 
 vi.mock('@/utils/governance', () => ({
   isValidStellarAddress: (...args: unknown[]) => mockIsValidStellarAddress(...args),
+  DELEGATE_VOTING_POWER_SUPPORTED: false,
+  getDelegationInfo: vi.fn().mockResolvedValue({
+    delegatedTo: null,
+    delegatedAmount: 0,
+    incomingDelegations: 0,
+  }),
+  getVotingPower: vi.fn().mockResolvedValue(0),
+  delegateVotingPower: vi.fn(),
 }));
 
 vi.mock('@/utils/federation', () => ({
   resolveFederatedAddress: (...args: unknown[]) => mockResolveFederatedAddress(...args),
+  resolveStellarAddressFromName: (...args: unknown[]) => mockResolveFederatedAddress(...args),
 }));
 
 vi.mock('@/context/WalletContext', () => ({
@@ -196,9 +206,9 @@ describe('AdminConfirmDialog accessibility (batch re-audit)', () => {
     const dialog = screen.getByRole('dialog');
     expect(dialog).toHaveAttribute('aria-modal', 'true');
     expect(screen.getByText('Pause the protocol').id).toBe('admin-confirm-title');
-    expect(
-      screen.getByText('This sensitive admin action will call the contract.').id
-    ).toBe('admin-confirm-description');
+    expect(screen.getByText('This sensitive admin action will call the contract.').id).toBe(
+      'admin-confirm-description'
+    );
   });
 
   it('cancels on Escape via the shared focus trap', () => {
@@ -234,9 +244,9 @@ describe('Admin dashboard status feedback accessibility (batch re-audit)', () =>
 
     await waitFor(() => {
       const statuses = screen.getAllByRole('status');
-      expect(
-        statuses.some((el) => el.textContent?.includes('Protocol paused successfully.'))
-      ).toBe(true);
+      expect(statuses.some((el) => el.textContent?.includes('Protocol paused successfully.'))).toBe(
+        true
+      );
     });
     expect(setProtocolPaused).toHaveBeenCalledWith(true, adminAddress, walletState.signTx);
   });

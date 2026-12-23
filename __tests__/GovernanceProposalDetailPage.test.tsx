@@ -6,9 +6,14 @@ import { useTransaction } from '@/hooks/useTransaction';
 import { useToast } from '@/context/ToastContext';
 import { fetchProposal, executeProposal } from '@/utils/governance';
 
+const navigationMocks = vi.hoisted(() => ({
+  params: { id: '3' },
+  router: { replace: vi.fn() },
+}));
+
 vi.mock('next/navigation', () => ({
-  useParams: vi.fn(() => ({ id: '3' })),
-  useRouter: vi.fn(() => ({ replace: vi.fn() })),
+  useParams: () => navigationMocks.params,
+  useRouter: () => navigationMocks.router,
 }));
 
 vi.mock('@/context/WalletContext', () => ({
@@ -53,7 +58,7 @@ const mockUseToast = useToast as unknown as vi.Mock;
 const mockFetchProposal = fetchProposal as unknown as vi.Mock;
 const mockExecuteProposal = executeProposal as unknown as vi.Mock;
 const mockExecute = vi.fn(async (operation: any) => {
-  return operation(async () => 'signed-xdr');
+  return { ok: true, result: await operation(async () => 'signed-xdr') };
 });
 
 const baseProposal = {
@@ -112,14 +117,12 @@ describe('Governance proposal detail page timelock execution', () => {
       resolveOlder = resolve;
     });
     const now = Math.floor(Date.now() / 1000);
-    mockFetchProposal
-      .mockReturnValueOnce(olderResponse)
-      .mockResolvedValueOnce({
-        ...baseProposal,
-        title: 'Fresh contract state',
-        status: 'Passed',
-        executableAfter: now + 86400,
-      });
+    mockFetchProposal.mockReturnValueOnce(olderResponse).mockResolvedValueOnce({
+      ...baseProposal,
+      title: 'Fresh contract state',
+      status: 'Passed',
+      executableAfter: now + 86400,
+    });
 
     render(<ProposalDetailPage />);
     await act(async () => {

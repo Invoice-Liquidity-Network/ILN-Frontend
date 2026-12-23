@@ -172,9 +172,7 @@ describe('AdminHealthDashboard', () => {
     setProtocolPaused.mockReset();
     setProtocolPaused.mockResolvedValue({ txHash: 'abc', paused: true });
     executeReadyProposals.mockReset();
-    executeReadyProposals.mockResolvedValue([
-      { status: 'executed', proposalId: 3, txHash: 'tx' },
-    ]);
+    executeReadyProposals.mockResolvedValue([{ status: 'executed', proposalId: 3, txHash: 'tx' }]);
   });
 
   it('renders a 403 state for non-admin wallets', () => {
@@ -271,9 +269,7 @@ describe('AdminHealthDashboard — audit logging', () => {
     setProtocolPaused.mockReset();
     setProtocolPaused.mockResolvedValue({ txHash: 'abc', paused: true });
     executeReadyProposals.mockReset();
-    executeReadyProposals.mockResolvedValue([
-      { status: 'executed', proposalId: 3, txHash: 'tx' },
-    ]);
+    executeReadyProposals.mockResolvedValue([{ status: 'executed', proposalId: 3, txHash: 'tx' }]);
     mockLogAdminAction.mockReset();
     mockApproveToken.mockReset();
     mockRemoveToken.mockReset();
@@ -390,9 +386,7 @@ describe('AdminHealthDashboard — token management', () => {
     setProtocolPaused.mockReset();
     setProtocolPaused.mockResolvedValue({ txHash: 'abc', paused: true });
     executeReadyProposals.mockReset();
-    executeReadyProposals.mockResolvedValue([
-      { status: 'executed', proposalId: 3, txHash: 'tx' },
-    ]);
+    executeReadyProposals.mockResolvedValue([{ status: 'executed', proposalId: 3, txHash: 'tx' }]);
     mockLogAdminAction.mockReset();
     mockApproveToken.mockReset();
     mockApproveToken.mockResolvedValue('signed-xdr');

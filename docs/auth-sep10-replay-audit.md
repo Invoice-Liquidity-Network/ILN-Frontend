@@ -16,17 +16,17 @@ Tests: `src/lib/auth/__tests__/sep10-replay.test.ts`.
 
 ## Verified behaviour
 
-| Case | Result | Where it is enforced |
-| --- | --- | --- |
-| Valid challenge signed by the wallet | Accepted once | `verifySEP10Challenge` + `consumeSEP10Challenge` |
-| Nonce binding | Every challenge has a random manage-data nonce, so each has a distinct hash | SDK challenge format |
-| Expired challenge | `challenge_expired` (401) | `verifySEP10Challenge` checks `maxTime` itself |
-| Challenge for another wallet | `authorization_denied` (401) | account comparison in `verifySEP10Challenge` |
-| Unsigned, or signed only by another key | `authorization_denied` (401) | `verifyChallengeTxSigners` |
-| Challenge from another server key | `challenge_invalid` (401) | `readChallengeTx` |
-| Replay of a consumed challenge | `challenge_replayed` (401) | conditional DELETE in `consumeSEP10Challenge` |
-| Consume with the wrong account | Row not removed | the DELETE filters on account too |
-| Database unavailable during consume | Fails closed (500) | `consumeSEP10Challenge` throws |
+| Case                                    | Result                                                                      | Where it is enforced                             |
+| --------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------ |
+| Valid challenge signed by the wallet    | Accepted once                                                               | `verifySEP10Challenge` + `consumeSEP10Challenge` |
+| Nonce binding                           | Every challenge has a random manage-data nonce, so each has a distinct hash | SDK challenge format                             |
+| Expired challenge                       | `challenge_expired` (401)                                                   | `verifySEP10Challenge` checks `maxTime` itself   |
+| Challenge for another wallet            | `authorization_denied` (401)                                                | account comparison in `verifySEP10Challenge`     |
+| Unsigned, or signed only by another key | `authorization_denied` (401)                                                | `verifyChallengeTxSigners`                       |
+| Challenge from another server key       | `challenge_invalid` (401)                                                   | `readChallengeTx`                                |
+| Replay of a consumed challenge          | `challenge_replayed` (401)                                                  | conditional DELETE in `consumeSEP10Challenge`    |
+| Consume with the wrong account          | Row not removed                                                             | the DELETE filters on account too                |
+| Database unavailable during consume     | Fails closed (500)                                                          | `consumeSEP10Challenge` throws                   |
 
 ## Finding fixed in this change
 

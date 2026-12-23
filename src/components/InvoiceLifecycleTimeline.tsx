@@ -50,9 +50,7 @@ export default function InvoiceLifecycleTimeline({ status }: InvoiceLifecycleTim
   const normalizedStatus = typeof status === 'string' ? status.trim() : '';
   const override = TERMINAL_OVERRIDES[normalizedStatus];
   const isPartiallyFunded = normalizedStatus === 'PartiallyFunded';
-  const happyIndex = isPartiallyFunded
-    ? 1
-    : HAPPY_PATH.indexOf(normalizedStatus as HappyStep);
+  const happyIndex = isPartiallyFunded ? 1 : HAPPY_PATH.indexOf(normalizedStatus as HappyStep);
   const isKnownStatus = Boolean(override) || happyIndex >= 0;
 
   // Hooks must run unconditionally before any early return.

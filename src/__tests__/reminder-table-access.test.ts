@@ -44,16 +44,24 @@ describe('reminder table access (#1395)', () => {
   });
 
   it('the lockdown migration removes the allow-all policies and revokes anon and authenticated access', () => {
-    const up = readFileSync(path.join(ROOT, 'supabase/migrations/003_lock_down_reminder_tables.sql'), 'utf8');
+    const up = readFileSync(
+      path.join(ROOT, 'supabase/migrations/007_lock_down_reminder_tables.sql'),
+      'utf8'
+    );
     expect(up).toMatch(/drop policy if exists "local-dev-reminder-preferences"/);
     expect(up).toMatch(/drop policy if exists "local-dev-sent-reminders"/);
-    expect(up).toMatch(/revoke all on table public\.reminder_preferences from anon, authenticated;/);
+    expect(up).toMatch(
+      /revoke all on table public\.reminder_preferences from anon, authenticated;/
+    );
     expect(up).toMatch(/revoke all on table public\.sent_reminders from anon, authenticated;/);
     expect(up).not.toMatch(/using\s*\(\s*true\s*\)/i);
   });
 
   it('the rollback for the lockdown exists and is clearly marked as unsafe for production', () => {
-    const down = readFileSync(path.join(ROOT, 'supabase/migrations/003_lock_down_reminder_tables.down.sql'), 'utf8');
+    const down = readFileSync(
+      path.join(ROOT, 'supabase/migrations/007_lock_down_reminder_tables.down.sql'),
+      'utf8'
+    );
     expect(down).toMatch(/WARNING/);
     expect(down).toMatch(/never in production/);
   });

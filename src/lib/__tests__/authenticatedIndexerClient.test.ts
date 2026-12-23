@@ -26,7 +26,10 @@ function unauthorizedResponse() {
 
 describe('authenticated indexer client', () => {
   beforeEach(() => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(successResponse()));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async () => successResponse())
+    );
   });
 
   afterEach(() => {
@@ -85,7 +88,9 @@ describe('authenticated indexer client', () => {
   });
 
   it('retries once with a refreshed token after HTTP 401', async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(unauthorizedResponse()).mockResolvedValueOnce(successResponse());
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(unauthorizedResponse())
+      .mockResolvedValueOnce(successResponse());
     const refreshSession = vi.fn(async () => validSession('new-token'));
 
     await fetchIndexerAuthenticated('/private', {

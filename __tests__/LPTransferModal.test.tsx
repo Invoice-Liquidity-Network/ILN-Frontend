@@ -206,7 +206,7 @@ describe('LPTransferModal', () => {
   });
 
   it('calls execute and invokes onSuccess with a valid address', async () => {
-    mockExecute.mockResolvedValue('tx-hash-abc');
+    mockExecute.mockResolvedValue({ ok: true, result: 'tx-hash-abc' });
     const onSuccess = vi.fn();
     renderModal(onSuccess);
 
@@ -220,7 +220,7 @@ describe('LPTransferModal', () => {
   });
 
   it('does not call onSuccess when execute returns null (user rejected)', async () => {
-    mockExecute.mockResolvedValue(null);
+    mockExecute.mockResolvedValue({ ok: false, error: 'User rejected' });
     const onSuccess = vi.fn();
     renderModal(onSuccess);
 

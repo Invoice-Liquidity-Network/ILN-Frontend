@@ -91,8 +91,16 @@ describe('encryptForStorage / decryptFromStorage', () => {
   it('round-trips an array of address-book entries', async () => {
     const key = await deriveKeyFromWalletAddress(WALLET_A);
     const entries = [
-      { id: '1', address: 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABC', nickname: 'Alice' },
-      { id: '2', address: 'GBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBD', nickname: 'Bob' },
+      {
+        id: '1',
+        address: 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABC',
+        nickname: 'Alice',
+      },
+      {
+        id: '2',
+        address: 'GBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBD',
+        nickname: 'Bob',
+      },
     ];
 
     const stored = await encryptForStorage(key, entries);
@@ -111,7 +119,9 @@ describe('encryptForStorage / decryptFromStorage', () => {
 
   it('decryptFromStorage returns null for a raw JSON array (non-EncryptedPayload)', async () => {
     const key = await deriveKeyFromWalletAddress(WALLET_A);
-    const legacyJson = JSON.stringify([{ id: '1', address: 'G' + 'A'.repeat(55), nickname: 'Old' }]);
+    const legacyJson = JSON.stringify([
+      { id: '1', address: 'G' + 'A'.repeat(55), nickname: 'Old' },
+    ]);
     const result = await decryptFromStorage(key, legacyJson);
     expect(result).toBeNull();
   });

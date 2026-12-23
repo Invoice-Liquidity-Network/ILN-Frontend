@@ -8,12 +8,12 @@ import {
 
 const NOW = Date.parse('2025-06-15T12:00:00.000Z');
 
-function fundedAt(iso: string): ParsedContractEvent {
-  return { type: 'InvoiceFunded', createdAt: iso, invoiceId: 1n };
+function fundedAt(iso: string, invoiceId = 1n): ParsedContractEvent {
+  return { type: 'InvoiceFunded', createdAt: iso, invoiceId };
 }
 
-function disputedAt(iso: string): ParsedContractEvent {
-  return { type: 'InvoiceDisputed', createdAt: iso, invoiceId: 2n };
+function disputedAt(iso: string, invoiceId = 2n): ParsedContractEvent {
+  return { type: 'InvoiceDisputed', createdAt: iso, invoiceId };
 }
 
 describe('getDisputeRateColor', () => {
@@ -45,11 +45,11 @@ describe('getDisputeRateColorClasses', () => {
 describe('computeDisputeRateMetrics', () => {
   it('computes 30-day rate as disputed divided by funded events', () => {
     const events: ParsedContractEvent[] = [
-      fundedAt('2025-06-10T00:00:00.000Z'),
-      fundedAt('2025-06-11T00:00:00.000Z'),
-      fundedAt('2025-06-12T00:00:00.000Z'),
-      fundedAt('2025-06-13T00:00:00.000Z'),
-      disputedAt('2025-06-14T00:00:00.000Z'),
+      fundedAt('2025-06-10T00:00:00.000Z', 1n),
+      fundedAt('2025-06-11T00:00:00.000Z', 2n),
+      fundedAt('2025-06-12T00:00:00.000Z', 3n),
+      fundedAt('2025-06-13T00:00:00.000Z', 4n),
+      disputedAt('2025-06-14T00:00:00.000Z', 5n),
     ];
 
     const metrics = computeDisputeRateMetrics(events, NOW);
@@ -67,9 +67,9 @@ describe('computeDisputeRateMetrics', () => {
 
   it('builds 90 daily trend points with per-day rates', () => {
     const events: ParsedContractEvent[] = [
-      fundedAt('2025-06-01T00:00:00.000Z'),
-      fundedAt('2025-06-01T12:00:00.000Z'),
-      disputedAt('2025-06-01T18:00:00.000Z'),
+      fundedAt('2025-06-01T00:00:00.000Z', 1n),
+      fundedAt('2025-06-01T12:00:00.000Z', 2n),
+      disputedAt('2025-06-01T18:00:00.000Z', 3n),
     ];
 
     const metrics = computeDisputeRateMetrics(events, NOW);
@@ -126,8 +126,18 @@ describe('computeDisputeRateMetrics', () => {
       { type: 'InvoiceFunded', createdAt: '2025-06-10T00:00:00.000Z', invoiceId: 1n, ledger: 100 },
       { type: 'InvoiceFunded', createdAt: '2025-06-10T00:00:00.000Z', invoiceId: 1n, ledger: 100 },
       { type: 'InvoiceFunded', createdAt: '2025-06-11T00:00:00.000Z', invoiceId: 1n, ledger: 105 },
-      { type: 'InvoiceDisputed', createdAt: '2025-06-12T00:00:00.000Z', invoiceId: 1n, ledger: 110 },
-      { type: 'InvoiceDisputed', createdAt: '2025-06-12T00:00:00.000Z', invoiceId: 1n, ledger: 110 },
+      {
+        type: 'InvoiceDisputed',
+        createdAt: '2025-06-12T00:00:00.000Z',
+        invoiceId: 1n,
+        ledger: 110,
+      },
+      {
+        type: 'InvoiceDisputed',
+        createdAt: '2025-06-12T00:00:00.000Z',
+        invoiceId: 1n,
+        ledger: 110,
+      },
     ];
 
     const metrics = computeDisputeRateMetrics(events, NOW);

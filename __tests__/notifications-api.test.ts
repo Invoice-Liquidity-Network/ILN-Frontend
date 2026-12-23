@@ -3,9 +3,21 @@ import { NextRequest } from 'next/server';
 import { GET } from '../app/api/notifications/[address]/route';
 import { getNotifications } from '@/lib/notifications';
 
-vi.mock('@/lib/notifications', () => ({
-  getNotifications: vi.fn(),
-}));
+vi.mock('@/lib/notifications', () => {
+  class NotificationsServiceError extends Error {
+    kind: string;
+    retryAfterSeconds?: number;
+    constructor(message: string, kind = 'unavailable', retryAfterSeconds?: number) {
+      super(message);
+      this.kind = kind;
+      this.retryAfterSeconds = retryAfterSeconds;
+    }
+  }
+  return {
+    getNotifications: vi.fn(),
+    NotificationsServiceError,
+  };
+});
 
 const VALID_ADDRESS = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
 
@@ -38,7 +50,7 @@ describe('/api/notifications/[address] API route', () => {
     expect(getNotifications).toHaveBeenCalledWith(VALID_ADDRESS);
   });
 
-  it('gracefully degrades to empty array when backing store throws error', async () => {
+  it('returns 500 when backing store throws an unexpected error', async () => {
     vi.mocked(getNotifications).mockRejectedValue(new Error('Supabase store unavailable'));
 
     const req = new NextRequest(`http://localhost/api/notifications/${VALID_ADDRESS}`, {
@@ -47,8 +59,8 @@ describe('/api/notifications/[address] API route', () => {
     const response = await GET(req, { params: Promise.resolve({ address: VALID_ADDRESS }) });
     const body = await response.json();
 
-    expect(response.status).toBe(200);
-    expect(body).toEqual([]);
+    expect(response.status).toBe(500);
+    expect(body).toEqual({ error: 'Failed to fetch notifications' });
   });
 
   describe('malformed and malicious address input', () => {

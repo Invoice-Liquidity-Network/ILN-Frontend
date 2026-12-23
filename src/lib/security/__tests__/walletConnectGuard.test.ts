@@ -29,10 +29,7 @@ describe('validateWalletConnectConfig', () => {
 
   it('allows a project id in testnet development', () => {
     expect(() =>
-      validateWalletConnectConfig(
-        { NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID: 'proj123' },
-        false
-      )
+      validateWalletConnectConfig({ NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID: 'proj123' }, false)
     ).not.toThrow();
   });
 });

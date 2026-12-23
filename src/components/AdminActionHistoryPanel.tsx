@@ -15,7 +15,9 @@ const ACTION_TYPE_LABELS: Record<string, string> = {
 };
 
 function actionLabel(type: string): string {
-  return ACTION_TYPE_LABELS[type] ?? type.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+  return (
+    ACTION_TYPE_LABELS[type] ?? type.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+  );
 }
 
 interface AdminActionHistoryPanelProps {
@@ -23,7 +25,9 @@ interface AdminActionHistoryPanelProps {
   publicView?: boolean;
 }
 
-export default function AdminActionHistoryPanel({ publicView = false }: AdminActionHistoryPanelProps) {
+export default function AdminActionHistoryPanel({
+  publicView = false,
+}: AdminActionHistoryPanelProps) {
   const { data: actions, isLoading, error } = useAdminActions(publicView ? 20 : 50);
 
   const sortedActions = useMemo(() => {

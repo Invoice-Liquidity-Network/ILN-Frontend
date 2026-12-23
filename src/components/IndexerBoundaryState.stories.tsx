@@ -12,7 +12,15 @@ const meta = {
   argTypes: {
     status: {
       control: 'select',
-      options: ['loading', 'stale', 'empty', 'unauthorized', 'malformed', 'unavailable', 'rate-limited'],
+      options: [
+        'loading',
+        'stale',
+        'empty',
+        'unauthorized',
+        'malformed',
+        'unavailable',
+        'rate-limited',
+      ],
     },
     detail: { control: 'text' },
     onRetry: { action: 'retry' },

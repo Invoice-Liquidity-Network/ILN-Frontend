@@ -24,13 +24,42 @@ class FakeWebSocket {
 }
 
 describe('connectIndexerWebSocket', () => {
+  let windowListeners: Array<[string, EventListenerOrEventListenerObject]> = [];
+  let documentListeners: Array<[string, EventListenerOrEventListenerObject]> = [];
+
   beforeEach(() => {
     vi.useFakeTimers();
     FakeWebSocket.instances = [];
     vi.stubGlobal('WebSocket', FakeWebSocket);
+    windowListeners = [];
+    documentListeners = [];
+    const originalWindowAdd = window.addEventListener.bind(window);
+    vi.spyOn(window, 'addEventListener').mockImplementation(((
+      type: string,
+      listener: EventListenerOrEventListenerObject | null,
+      options?: boolean | AddEventListenerOptions
+    ) => {
+      if (listener) windowListeners.push([type, listener]);
+      originalWindowAdd(type, listener as EventListener, options);
+    }) as typeof window.addEventListener);
+    const originalDocumentAdd = document.addEventListener.bind(document);
+    vi.spyOn(document, 'addEventListener').mockImplementation(((
+      type: string,
+      listener: EventListenerOrEventListenerObject | null,
+      options?: boolean | AddEventListenerOptions
+    ) => {
+      if (listener) documentListeners.push([type, listener]);
+      originalDocumentAdd(type, listener as EventListener, options);
+    }) as typeof document.addEventListener);
   });
 
   afterEach(() => {
+    for (const [type, listener] of windowListeners) {
+      window.removeEventListener(type, listener);
+    }
+    for (const [type, listener] of documentListeners) {
+      document.removeEventListener(type, listener);
+    }
     vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
@@ -138,6 +167,7 @@ describe('connectIndexerWebSocket', () => {
   });
 
   it('ignores messages and status callbacks from a superseded socket', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
     const onEvent = vi.fn();
     const onStatusChange = vi.fn();
     connectIndexerWebSocket({ onEvent, onStatusChange, reconnectDelayMs: 100 });
@@ -153,7 +183,9 @@ describe('connectIndexerWebSocket', () => {
     oldSocket.onclose?.();
 
     expect(onEvent).not.toHaveBeenCalled();
-    expect(onStatusChange.mock.calls.filter(([status]) => status === 'disconnected')).toHaveLength(1);
+    expect(onStatusChange.mock.calls.filter(([status]) => status === 'disconnected')).toHaveLength(
+      1
+    );
     activeSocket.onopen?.();
     expect(onStatusChange).toHaveBeenLastCalledWith('connected');
   });

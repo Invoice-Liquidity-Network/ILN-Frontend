@@ -30,12 +30,13 @@ export default function UpgradeCTA() {
           <p className="text-xs font-bold uppercase tracking-widest text-primary mb-1">
             Upgrade to Pro
           </p>
-          <h3 className="text-lg font-bold text-on-surface">
-            Unlock the full ILN experience
-          </h3>
+          <h3 className="text-lg font-bold text-on-surface">Unlock the full ILN experience</h3>
           <ul className="mt-3 space-y-2">
             {PRO_FEATURES.map((feature) => (
-              <li key={feature.icon} className="flex items-center gap-2 text-sm text-on-surface-variant">
+              <li
+                key={feature.icon}
+                className="flex items-center gap-2 text-sm text-on-surface-variant"
+              >
                 <span className="material-symbols-outlined text-base text-primary">
                   {feature.icon}
                 </span>

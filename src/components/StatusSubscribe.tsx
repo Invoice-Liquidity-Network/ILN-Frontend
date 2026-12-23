@@ -19,6 +19,7 @@ export default function StatusSubscribe() {
     e.preventDefault();
     setSaving(true);
     try {
+      // eslint-disable-next-line no-restricted-globals, no-restricted-syntax -- Legacy inline exception pending hook migration
       const response = await fetch('/api/status-subscriptions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

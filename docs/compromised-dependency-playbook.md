@@ -14,13 +14,13 @@ _Addresses Issue #707 — specific technical steps for the top SEV-1 scenario in
 
 A compromised dependency typically surfaces through one or more of these signals, in roughly ascending order of detection speed:
 
-| Signal | Source | Expected detection time |
-|---|---|---|
-| XDR hash mismatch on signing path | Sentry alert (Issue #706) | < 5 minutes from first affected transaction |
-| Unexpected `postinstall` script flagged in CI | CI postinstall monitor (`incident-response.md` §6.1) | At deploy time |
-| Sentry error spike on `/api/sign-transaction` | Sentry P1 alert | < 1 minute from first occurrence |
-| User report of unexpected signing prompt content | Slack / support ticket | 15–45 minutes (not reliable as primary signal) |
-| `pnpm-lock.yaml` diff during routine pre-release review | Manual | At release cut |
+| Signal                                                  | Source                                               | Expected detection time                        |
+| ------------------------------------------------------- | ---------------------------------------------------- | ---------------------------------------------- |
+| XDR hash mismatch on signing path                       | Sentry alert (Issue #706)                            | < 5 minutes from first affected transaction    |
+| Unexpected `postinstall` script flagged in CI           | CI postinstall monitor (`incident-response.md` §6.1) | At deploy time                                 |
+| Sentry error spike on `/api/sign-transaction`           | Sentry P1 alert                                      | < 1 minute from first occurrence               |
+| User report of unexpected signing prompt content        | Slack / support ticket                               | 15–45 minutes (not reliable as primary signal) |
+| `pnpm-lock.yaml` diff during routine pre-release review | Manual                                               | At release cut                                 |
 
 **Do not wait for user reports.** The signing-path Sentry alert (Issue #706) is the primary detection mechanism — if it fires for any reason, treat it as a potential SEV-1 until proven otherwise.
 
@@ -39,6 +39,7 @@ git diff $LAST_SAFE HEAD -- pnpm-lock.yaml
 ```
 
 Look for:
+
 - Changes to `resolved` URLs (a version bump you didn't initiate)
 - Changes to `integrity` hashes for existing packages
 - New transitive dependencies added without a corresponding direct-dep change
@@ -136,6 +137,7 @@ After the immediate threat is contained:
 ```
 
 For each transaction signed during the window:
+
 1. Fetch the raw XDR from the Stellar network using the transaction hash.
 2. Decode it with `stellar-sdk`: `TransactionEnvelope.fromXDR(xdr, 'base64')`.
 3. Compare the `destination` account and `amount` in each operation against the expected values from the ILN invoice record.
@@ -245,14 +247,14 @@ console.log(JSON.stringify(tx.toXDR('base64')));
 
 ## Response Time Targets
 
-| Phase | Target |
-|---|---|
-| Detection → IC declaration | < 5 minutes |
-| Confirm suspect package | < 10 minutes |
-| Vercel rollback | < 2 minutes from decision |
-| Pin + redeploy | < 30 minutes from rollback |
-| Status page resolved | < 5 minutes after clean deploy verified |
-| Forensic audit complete | < 72 hours |
+| Phase                      | Target                                  |
+| -------------------------- | --------------------------------------- |
+| Detection → IC declaration | < 5 minutes                             |
+| Confirm suspect package    | < 10 minutes                            |
+| Vercel rollback            | < 2 minutes from decision               |
+| Pin + redeploy             | < 30 minutes from rollback              |
+| Status page resolved       | < 5 minutes after clean deploy verified |
+| Forensic audit complete    | < 72 hours                              |
 
 ---
 

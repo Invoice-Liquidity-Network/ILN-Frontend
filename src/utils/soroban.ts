@@ -85,6 +85,12 @@ export interface ReputationScore {
   last_activity_ledger?: number;
 }
 
+export interface ReputationEvent {
+  type: 'submitted' | 'paid' | 'defaulted' | 'score_updated';
+  timestamp: number;
+  score?: number;
+}
+
 export interface InsurancePoolInfo {
   balance: bigint;
   enrolled_count: number;
@@ -154,10 +160,11 @@ function encodeReferralCodeBytes(code: string): xdr.ScVal {
  * Encodes the contract's `ReferralCode` enum (None | Present(code)). A
  * `#[contracttype]` enum variant is a vec led by the variant name as a symbol.
  */
-function encodeReferralCode(code?: string | null): xdr.ScVal {
+export function encodeReferralCode(code?: string | null): xdr.ScVal {
+  const canonical = code ? normalizeReferralCode(code) : null;
   return xdr.ScVal.scvVec(
-    code
-      ? [xdr.ScVal.scvSymbol('Present'), encodeReferralCodeBytes(code)]
+    canonical
+      ? [xdr.ScVal.scvSymbol('Present'), encodeReferralCodeBytes(canonical)]
       : [xdr.ScVal.scvSymbol('None')]
   );
 }
@@ -497,6 +504,12 @@ export async function getWalletRoles(address: string): Promise<WalletRole[]> {
     if (payerInvoices.length > 0) roles.add('payer');
     if (lpInvoices.length > 0) roles.add('lp');
 
+    for (const invoice of [...submitterInvoices, ...payerInvoices, ...lpInvoices]) {
+      if (invoice.freelancer?.toLowerCase() === normalized) roles.add('freelancer');
+      if (invoice.payer?.toLowerCase() === normalized) roles.add('payer');
+      if (invoice.funder?.toLowerCase() === normalized) roles.add('lp');
+    }
+
     if (roles.size > 0) {
       return Array.from(roles);
     }
@@ -826,6 +839,28 @@ export async function getReputation(address: string): Promise<ReputationScore | 
     };
   } catch {
     return null;
+  }
+}
+
+export async function getReputationEvents(address: string): Promise<ReputationEvent[]> {
+  try {
+    const params: xdr.ScVal[] = [Address.fromString(address).toScVal()];
+    const callResult = await server.simulateTransaction(
+      buildReadTransaction(CONTRACT_ID, 'get_reputation_events', params)
+    );
+    if (!rpc.Api.isSimulationSuccess(callResult) || !callResult.result?.retval) return [];
+    const native = scValToNative(callResult.result.retval);
+    if (!Array.isArray(native)) return [];
+
+    return native
+      .map((event) => ({
+        type: String(event.type ?? event.event ?? 'score_updated') as ReputationEvent['type'],
+        timestamp: Number(event.timestamp ?? event.ledger_time ?? 0),
+        score: event.score === undefined ? undefined : Number(event.score),
+      }))
+      .filter((event) => Number.isFinite(event.timestamp) && event.timestamp > 0);
+  } catch {
+    return [];
   }
 }
 

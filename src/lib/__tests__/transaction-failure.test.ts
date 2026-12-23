@@ -3,23 +3,37 @@ import { classifyTransactionFailure, describeTransactionFailure } from '../trans
 
 describe('classifyTransactionFailure (#1297)', () => {
   it('treats a wallet dismissal as user cancellation, not a rejected submission', () => {
-    expect(classifyTransactionFailure(new Error('User rejected the request'))).toBe('user_cancelled');
-    expect(classifyTransactionFailure(new Error('Transaction was declined by user'))).toBe('user_cancelled');
+    expect(classifyTransactionFailure(new Error('User rejected the request'))).toBe(
+      'user_cancelled'
+    );
+    expect(classifyTransactionFailure(new Error('Transaction was declined by user'))).toBe(
+      'user_cancelled'
+    );
     expect(classifyTransactionFailure(new Error('Request cancelled'))).toBe('user_cancelled');
   });
 
   it('identifies a wallet signing timeout separately from an RPC timeout', () => {
-    expect(classifyTransactionFailure(new Error('Wallet signing timed out'))).toBe('wallet_timeout');
-    expect(classifyTransactionFailure(new Error('signing timeout after 60000ms'))).toBe('wallet_timeout');
+    expect(classifyTransactionFailure(new Error('Wallet signing timed out'))).toBe(
+      'wallet_timeout'
+    );
+    expect(classifyTransactionFailure(new Error('signing timeout after 60000ms'))).toBe(
+      'wallet_timeout'
+    );
     expect(classifyTransactionFailure(new Error('RPC request timed out'))).toBe('rpc_timeout');
     expect(classifyTransactionFailure(new Error('Horizon timeout'))).toBe('rpc_timeout');
   });
 
   it('separates submission rejection from on-chain failure', () => {
     expect(classifyTransactionFailure(new Error('tx_bad_seq'))).toBe('submission_rejected');
-    expect(classifyTransactionFailure(new Error('sendTransaction returned ERROR'))).toBe('submission_rejected');
-    expect(classifyTransactionFailure(new Error('transaction failed on-chain: op 0'))).toBe('on_chain_failed');
-    expect(classifyTransactionFailure(new Error('contract trap: insufficient balance'))).toBe('on_chain_failed');
+    expect(classifyTransactionFailure(new Error('sendTransaction returned ERROR'))).toBe(
+      'submission_rejected'
+    );
+    expect(classifyTransactionFailure(new Error('transaction failed on-chain: op 0'))).toBe(
+      'on_chain_failed'
+    );
+    expect(classifyTransactionFailure(new Error('contract trap: insufficient balance'))).toBe(
+      'on_chain_failed'
+    );
   });
 
   it('accepts non-Error values and falls back to unknown', () => {

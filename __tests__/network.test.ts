@@ -19,7 +19,7 @@ describe('network utils', () => {
     expect(normalizeWalletNetwork('PUBLIC')).toBe('mainnet');
     expect(normalizeWalletNetwork('mainnet')).toBe('mainnet');
     expect(normalizeWalletNetwork('MAIN')).toBe('mainnet');
-    expect(normalizeWalletNetwork('FUTURENET')).toBe('testnet');
+    expect(normalizeWalletNetwork('FUTURENET')).toBe('futurenet');
     expect(normalizeWalletNetwork('TEST')).toBe('testnet');
   });
 

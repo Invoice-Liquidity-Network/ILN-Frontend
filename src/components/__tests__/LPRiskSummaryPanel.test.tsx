@@ -113,7 +113,12 @@ describe('LPRiskSummaryPanel', () => {
       due_date: BigInt(Math.floor((NOW + 12 * 60 * 60 * 1000) / 1000)),
     });
     const healthy = invoice({ id: 2n, payer: 'GPAYER_B' });
-    const pending = invoice({ id: 3n, payer: 'GPAYER_C', status: 'Pending', amount: 5_000_000_000n });
+    const pending = invoice({
+      id: 3n,
+      payer: 'GPAYER_C',
+      status: 'Pending',
+      amount: 5_000_000_000n,
+    });
 
     render(
       <LPRiskSummaryPanel invoices={[nearExpiry, healthy, pending]} onFilterByRisk={vi.fn()} />

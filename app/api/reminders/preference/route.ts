@@ -104,7 +104,10 @@ export async function PATCH(req: NextRequest) {
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json({ error: 'Invalid request body' }, { status: 400, headers: PRIVATE_HEADERS });
+    return NextResponse.json(
+      { error: 'Invalid request body' },
+      { status: 400, headers: PRIVATE_HEADERS }
+    );
   }
 
   const record = body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
@@ -116,7 +119,10 @@ export async function PATCH(req: NextRequest) {
     );
   }
   if (typeof record.enabled !== 'boolean') {
-    return NextResponse.json({ error: 'Invalid enabled flag' }, { status: 400, headers: PRIVATE_HEADERS });
+    return NextResponse.json(
+      { error: 'Invalid enabled flag' },
+      { status: 400, headers: PRIVATE_HEADERS }
+    );
   }
 
   try {
@@ -133,7 +139,10 @@ export async function PATCH(req: NextRequest) {
         { status: 404, headers: PRIVATE_HEADERS }
       );
     }
-    return NextResponse.json({ success: true, enabled: record.enabled }, { headers: PRIVATE_HEADERS });
+    return NextResponse.json(
+      { success: true, enabled: record.enabled },
+      { headers: PRIVATE_HEADERS }
+    );
   } catch (error) {
     console.error('Error updating reminder preference:', error);
     return NextResponse.json(

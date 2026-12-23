@@ -84,11 +84,7 @@ describe('Service Worker Offline Caching & Financial-Route Recovery (#1354)', ()
         'https://iln.app/api/indexer/stats',
         'https://iln.app/api/health',
       ],
-      pages: [
-        'https://iln.app/dashboard',
-        'https://iln.app/i/42',
-        'https://iln.app/offline',
-      ],
+      pages: ['https://iln.app/dashboard', 'https://iln.app/i/42', 'https://iln.app/offline'],
       'static-assets': [
         'https://iln.app/_next/static/chunks/main.js',
         'https://iln.app/_next/static/css/app.css',
@@ -142,10 +138,13 @@ describe('Service Worker stale-asset and state cache recovery (#1342)', () => {
   const FINANCIAL_API = 'https://iln.app/api/invoices/42';
   const FINANCIAL_PAGE = 'https://iln.app/dashboard';
 
-  function makeStorage(initial: Record<string, string[]>, options: {
-    failOpen?: string[];
-    failDeleteFor?: string[];
-  } = {}) {
+  function makeStorage(
+    initial: Record<string, string[]>,
+    options: {
+      failOpen?: string[];
+      failDeleteFor?: string[];
+    } = {}
+  ) {
     const store = new Map<string, Set<string>>(
       Object.entries(initial).map(([name, urls]) => [name, new Set(urls)])
     );
@@ -189,10 +188,7 @@ describe('Service Worker stale-asset and state cache recovery (#1342)', () => {
   it('keeps purging the remaining entries when one delete is interrupted', async () => {
     const { storage, store } = makeStorage(
       {
-        'api-cache': [
-          'https://iln.app/api/invoices/1',
-          'https://iln.app/api/transactions?page=2',
-        ],
+        'api-cache': ['https://iln.app/api/invoices/1', 'https://iln.app/api/transactions?page=2'],
         pages: [FINANCIAL_PAGE],
       },
       { failDeleteFor: ['https://iln.app/api/invoices/1'] }

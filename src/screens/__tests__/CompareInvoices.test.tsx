@@ -104,9 +104,9 @@ describe('CompareInvoicesScreen', () => {
     render(<CompareInvoicesScreen />);
 
     // Wait for data to load
-    const invoice1 = await screen.findByText(/Invoice #1/i);
+    const [invoice1] = await screen.findAllByText(/Invoice #1/i);
     const [invoice2] = await screen.findAllByText(/Invoice #2/i);
-    const invoice3 = await screen.findByText(/Invoice #3/i);
+    const [invoice3] = await screen.findAllByText(/Invoice #3/i);
 
     expect(invoice1).toBeInTheDocument();
     expect(invoice2).toBeInTheDocument();
@@ -116,7 +116,7 @@ describe('CompareInvoicesScreen', () => {
   it('correctly identifies and highlights best values', async () => {
     render(<CompareInvoicesScreen />);
 
-    await screen.findByText(/Invoice #1/i);
+    await screen.findAllByText(/Invoice #1/i);
 
     // Highest APY should be Invoice #2 (600 bps and shortest duration)
     // Lowest Days to Maturity should be Invoice #2 (5 days)

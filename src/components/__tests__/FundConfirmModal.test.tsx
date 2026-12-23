@@ -62,7 +62,7 @@ vi.mock('@stellar/freighter-api', () => ({
 
 vi.mock('../../context/WalletContext', () => ({
   useWallet: () => ({
-    address: 'GCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC6',
+    address: 'GDH4NPGHGUTWQV55OKVVZNVUZ6FG6BDFGVWKJODUJPQGJTMAAGCI3KI6',
     // useTransaction().execute short-circuits unless the wallet reports connected.
     isConnected: true,
     connect: vi.fn(),
@@ -93,6 +93,7 @@ vi.mock('../../utils/soroban', () => ({
   getFeeTiers: (...args: unknown[]) => getFeeTiers(...args),
   getMinPayerReputation: (...args: unknown[]) => getMinPayerReputation(...args),
   getPayerScore: (...args: unknown[]) => getPayerScore(...args),
+  TransactionTimeoutError: class TransactionTimeoutError extends Error {},
 }));
 
 vi.mock('@/utils/governance', () => ({
@@ -449,6 +450,6 @@ describe('FundConfirmModal (via LPDashboard)', () => {
     });
 
     // Derives correct discount yield on invoice #7 (discount_rate 300 = 3%)
-    expect(screen.getByText(/3\.00%/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/3\.00%/i)[0]).toBeInTheDocument();
   });
 });

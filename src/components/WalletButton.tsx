@@ -44,17 +44,6 @@ export default function WalletButton() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const handleCopyAddress = async () => {
-    if (!address) return;
-    try {
-      await navigator.clipboard.writeText(address);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // Clipboard unavailable — nothing actionable to surface.
-    }
-  };
-
   const handleAuthenticate = () => {
     void authenticate().catch((cause: unknown) => {
       if (!(cause instanceof Error)) {

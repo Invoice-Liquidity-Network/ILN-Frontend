@@ -1,9 +1,13 @@
+// @vitest-environment node
+
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { POST, GET } from '../app/api/reminders/route';
 import { NextRequest } from 'next/server';
 import { Resend } from 'resend';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import * as soroban from '@/utils/soroban';
+import jwt from 'jsonwebtoken';
+import { NETWORK_PASSPHRASE } from '@/constants';
 
 // Mock Resend
 vi.mock('resend', () => {
@@ -27,6 +31,7 @@ vi.mock('@/lib/supabase', () => {
     single: vi.fn().mockReturnThis(),
     maybeSingle: vi.fn().mockReturnThis(),
     insert: vi.fn().mockReturnThis(),
+    update: vi.fn().mockReturnThis(),
   };
   return {
     getSupabaseAdmin: vi.fn(() => mock),
@@ -53,11 +58,34 @@ describe('/api/reminders API route', () => {
   const VALID_ADDRESS = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
   let ipCounter = 0;
 
+  function sessionToken(address: string) {
+    return jwt.sign(
+      {
+        account: address,
+        network: NETWORK_PASSPHRASE,
+        iss: 'auth.example.test',
+        aud: 'app.example.test',
+      },
+      'test-only-jwt-secret-with-enough-entropy',
+      { algorithm: 'HS256', expiresIn: 900 }
+    );
+  }
+
   function makePostRequest(body: unknown, ip?: string) {
+    const address =
+      body &&
+      typeof body === 'object' &&
+      'address' in body &&
+      typeof (body as { address?: unknown }).address === 'string'
+        ? (body as { address: string }).address
+        : VALID_ADDRESS;
     return new NextRequest('http://localhost/api/reminders', {
       method: 'POST',
       body: JSON.stringify(body),
-      headers: { 'x-forwarded-for': ip ?? `10.2.0.${++ipCounter}` },
+      headers: {
+        'x-forwarded-for': ip ?? `10.2.0.${++ipCounter}`,
+        authorization: `Bearer ${sessionToken(address)}`,
+      },
     });
   }
 
@@ -72,6 +100,11 @@ describe('/api/reminders API route', () => {
     process.env.CRON_SECRET = CRON_SECRET;
     process.env.RESEND_API_KEY = 're_test_123';
     process.env.UNSUBSCRIBE_TOKEN_SECRET = 'a-sufficiently-long-secret-key-for-tests';
+    process.env.SEP10_SERVER_SECRET_KEY =
+      'SAFAUCQKBIFAUCQKBIFAUCQKBIFAUCQKBIFAUCQKBIFAUCQKBIFAUTEK';
+    process.env.SEP10_HOME_DOMAIN = 'auth.example.test';
+    process.env.JWT_SECRET_KEY = 'test-only-jwt-secret-with-enough-entropy';
+    process.env.NEXT_PUBLIC_APP_URL = 'https://app.example.test';
 
     mockSupabase = getSupabaseAdmin();
     // Default mocks for chaining
@@ -80,6 +113,7 @@ describe('/api/reminders API route', () => {
     mockSupabase.select.mockReturnValue(mockSupabase);
     mockSupabase.eq.mockReturnValue(mockSupabase);
     mockSupabase.insert.mockReturnValue(mockSupabase);
+    mockSupabase.update.mockReturnValue(mockSupabase);
   });
 
   describe('POST handler', () => {

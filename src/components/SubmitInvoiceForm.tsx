@@ -240,12 +240,16 @@ export default function SubmitInvoiceForm({ initialValues, prefillId }: SubmitIn
   const displayErrors = useMemo(() => {
     const combined: Record<string, string | undefined> = { ...errors };
     for (const [key, val] of Object.entries(validationErrors)) {
-      if (touched[key as keyof InvoiceFormValues] || touched.all) {
+      if (
+        touched[key as keyof InvoiceFormValues] ||
+        touched.all ||
+        (key === 'tokenId' && Boolean(form.tokenId))
+      ) {
         combined[key] = val;
       }
     }
     return combined;
-  }, [validationErrors, touched, errors]);
+  }, [validationErrors, touched, errors, form.tokenId]);
 
   const handleBlur = (field: keyof InvoiceFormValues) => {
     setTouched((prev) => ({ ...prev, [field]: true }));
@@ -918,7 +922,7 @@ export default function SubmitInvoiceForm({ initialValues, prefillId }: SubmitIn
             </div>
           </div>
 
-          <aside className="rounded-[24px] bg-surface-container-low p-5 border border-outline-variant/15 h-fit">
+          <div className="rounded-[24px] bg-surface-container-low p-5 border border-outline-variant/15 h-fit">
             <p className="text-xs font-bold uppercase tracking-[0.24em] text-on-surface-variant">
               {t('submitForm.preview.title')}
             </p>
@@ -947,7 +951,7 @@ export default function SubmitInvoiceForm({ initialValues, prefillId }: SubmitIn
             <div className="mt-5 rounded-2xl bg-surface-container-high px-4 py-4 text-sm text-on-surface-variant">
               {t('submitForm.previewNote', { network: NETWORK_NAME })}
             </div>
-          </aside>
+          </div>
         </form>
       </div>
     </div>

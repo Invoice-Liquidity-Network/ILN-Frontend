@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* eslint-disable no-console -- CLI script: stdout is its interface. */
 
 /**
  * Accessibility Rules Alignment Utility
@@ -8,30 +9,30 @@
  * Generates unified a11y configuration
  */
 
-import fs from "fs";
-import path from "path";
+import fs from 'fs';
 
 interface A11yRule {
   name: string;
-  lighthouseLevel: "error" | "warn" | null;
-  testLevel: "error" | "warn" | null;
+  lighthouseLevel: 'error' | 'warn' | null;
+  testLevel: 'error' | 'warn' | null;
   aligned: boolean;
 }
 
-const LIGHTHOUSE_CONFIG = ".lighthouserc.json";
-const TEST_CONFIG = "vitest.config.ts";
+const LIGHTHOUSE_CONFIG = '.lighthouserc.json';
 
 // Extract accessibility rules from Lighthouse config
 function extractLighthouseRules(): Record<string, string> {
-  const config = JSON.parse(fs.readFileSync(LIGHTHOUSE_CONFIG, "utf-8"));
+  const config = JSON.parse(fs.readFileSync(LIGHTHOUSE_CONFIG, 'utf-8'));
   const rules: Record<string, string> = {};
 
-  const assertions =
-    config.ci.assert.assertMatrix[0].assertions || {};
+  const assertions = config.ci.assert.assertMatrix[0].assertions || {};
 
   Object.entries(assertions).forEach(([rule, level]) => {
-    if (rule.startsWith("aria-") || ["color-contrast", "button-name", "image-alt", "label"].includes(rule)) {
-      rules[rule] = Array.isArray(level) ? level[0] : "unknown";
+    if (
+      rule.startsWith('aria-') ||
+      ['color-contrast', 'button-name', 'image-alt', 'label'].includes(rule)
+    ) {
+      rules[rule] = Array.isArray(level) ? level[0] : 'unknown';
     }
   });
 
@@ -44,17 +45,17 @@ function checkTestAlignment(): Record<string, string> {
 
   // Common a11y test patterns
   const commonTests = [
-    "aria-required-attr",
-    "aria-roles",
-    "color-contrast",
-    "button-name",
-    "image-alt",
-    "label",
+    'aria-required-attr',
+    'aria-roles',
+    'color-contrast',
+    'button-name',
+    'image-alt',
+    'label',
   ];
 
   commonTests.forEach((rule) => {
     // This would check actual test files, for now return expected defaults
-    testRules[rule] = "error";
+    testRules[rule] = 'error';
   });
 
   return testRules;
@@ -74,8 +75,8 @@ function alignRules(): A11yRule[] {
 
     aligned.push({
       name: rule,
-      lighthouseLevel: lhLevel as "error" | "warn" | null,
-      testLevel: testLevel as "error" | "warn" | null,
+      lighthouseLevel: lhLevel as 'error' | 'warn' | null,
+      testLevel: testLevel as 'error' | 'warn' | null,
       aligned: lhLevel === testLevel,
     });
   });
@@ -113,15 +114,13 @@ function generateUnifiedConfig(): string {
 
 // Main function
 function main() {
-  console.log("\n🔄 Accessibility Rules Alignment Report\n");
+  console.log('\n🔄 Accessibility Rules Alignment Report\n');
 
   const rules = alignRules();
 
   const aligned = rules.filter((r) => r.aligned);
   const misaligned = rules.filter((r) => !r.aligned && r.lighthouseLevel && r.testLevel);
-  const orphaned = rules.filter(
-    (r) => !r.aligned && (!r.lighthouseLevel || !r.testLevel)
-  );
+  const orphaned = rules.filter((r) => !r.aligned && (!r.lighthouseLevel || !r.testLevel));
 
   console.log(`📊 Summary:`);
   console.log(`   Total rules: ${rules.length}`);
@@ -143,29 +142,23 @@ function main() {
     console.log(`⚠️  Orphaned Rules (exists in one config only):\n`);
     orphaned.forEach((rule) => {
       if (rule.lighthouseLevel && !rule.testLevel) {
-        console.log(
-          `   ${rule.name}: defined in Lighthouse only (level: ${rule.lighthouseLevel})`
-        );
+        console.log(`   ${rule.name}: defined in Lighthouse only (level: ${rule.lighthouseLevel})`);
       } else {
-        console.log(
-          `   ${rule.name}: defined in tests only (level: ${rule.testLevel})`
-        );
+        console.log(`   ${rule.name}: defined in tests only (level: ${rule.testLevel})`);
       }
     });
     console.log();
   }
 
   if (misaligned.length === 0 && orphaned.length === 0) {
-    console.log("✅ All rules aligned between Lighthouse and test suites.\n");
+    console.log('✅ All rules aligned between Lighthouse and test suites.\n');
   } else {
-    console.log(
-      "⚠️  Found configuration inconsistencies. See above for details.\n"
-    );
+    console.log('⚠️  Found configuration inconsistencies. See above for details.\n');
   }
 
   // Save unified config
   const unifiedConfig = generateUnifiedConfig();
-  const outputFile = ".lighthouseci/a11y-rules.json";
+  const outputFile = '.lighthouseci/a11y-rules.json';
   fs.writeFileSync(outputFile, unifiedConfig);
   console.log(`📝 Unified config generated: ${outputFile}\n`);
 }

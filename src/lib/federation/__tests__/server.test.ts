@@ -5,18 +5,29 @@ vi.mock('@/lib/net/safe-egress', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/net/safe-egress')>();
   return {
     ...actual,
-    // Avoid real DNS lookups in tests; the real code validates https/port/credentials.
-    assertPublicHost: vi.fn().mockResolvedValue(undefined),
+    // Avoid real DNS lookups in tests; keep the https check the code relies on.
+    assertSafeWebhookUrl: vi.fn(async (input: string | URL) => {
+      const parsed = input instanceof URL ? input : new URL(input);
+      if (parsed.protocol !== 'https:') throw new Error('Webhook URL must use https');
+      return parsed;
+    }),
   };
 });
 
-const ACCOUNT = 'GCI7N3HBCWNDW4XN22T7AILNGBOG2T3L6TFFC6EELZTYA3V2MOHK4GZ4';
-const OTHER_ACCOUNT = 'GBQD2MXHXD2SRHRQZRZ5JZ4UNLMTMLZNNDJHCQXIJXE2ANBV5IDWB2XK';
+const ACCOUNT = 'GAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQDZ7H';
+const OTHER_ACCOUNT = 'GABAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEJXA';
+const VERIFIED_ACCOUNT_1 = 'GDH4NPGHGUTWQV55OKVVZNVUZ6FG6BDFGVWKJODUJPQGJTMAAGCI3KI6';
+const VERIFIED_ACCOUNT_2 = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
 
 const TOML = 'FEDERATION_SERVER = "https://fed.example.com/federation"';
 
 function jsonResponse(body: unknown, ok = true) {
-  return { ok, status: ok ? 200 : 500, json: async () => body, text: async () => JSON.stringify(body) };
+  return {
+    ok,
+    status: ok ? 200 : 500,
+    json: async () => body,
+    text: async () => JSON.stringify(body),
+  };
 }
 function textResponse(text: string) {
   return { ok: true, status: 200, text: async () => text };
@@ -34,7 +45,7 @@ describe('federation server verification (#1465)', () => {
     fetchMock
       .mockResolvedValueOnce(textResponse(TOML))
       .mockResolvedValueOnce(jsonResponse({ account_id: 'GRESOLVED' }));
-    await expect(resolveNameToAccount('alice*example.com')).rejects.toThrow(
+    await expect(resolveNameToAccount('alice1*example.com')).rejects.toThrow(
       'Invalid response from federation server'
     );
   });
@@ -43,7 +54,7 @@ describe('federation server verification (#1465)', () => {
     fetchMock
       .mockResolvedValueOnce(textResponse(TOML))
       .mockResolvedValueOnce(jsonResponse({ account_id: ACCOUNT }));
-    await expect(resolveNameToAccount('alice*example.com')).resolves.toBe(ACCOUNT);
+    await expect(resolveNameToAccount('alice2*example.com')).resolves.toBe(ACCOUNT);
   });
 
   it('rejects a non-HTTPS federation server url', async () => {
@@ -58,32 +69,32 @@ describe('federation server verification (#1465)', () => {
       .mockResolvedValueOnce(jsonResponse({ home_domain: 'example.com' }))
       .mockResolvedValueOnce(textResponse(TOML))
       .mockResolvedValueOnce(jsonResponse({ stellar_address: 'alice*evil.com' }));
-    await expect(resolveVerifiedName(ACCOUNT)).resolves.toBeNull();
+    await expect(resolveVerifiedName(VERIFIED_ACCOUNT_1)).resolves.toBeNull();
   });
 
   it('rejects a name whose forward lookup returns another account', async () => {
     fetchMock
       .mockResolvedValueOnce(jsonResponse({ home_domain: 'example.com' }))
       .mockResolvedValueOnce(textResponse(TOML))
-      .mockResolvedValueOnce(jsonResponse({ stellar_address: 'alice*example.com' }))
+      .mockResolvedValueOnce(jsonResponse({ stellar_address: 'bob*example.com' }))
       .mockResolvedValueOnce(jsonResponse({ account_id: OTHER_ACCOUNT }));
-    await expect(resolveVerifiedName(ACCOUNT)).resolves.toBeNull();
+    await expect(resolveVerifiedName(VERIFIED_ACCOUNT_2)).resolves.toBeNull();
   });
 
   it('returns a name that passes the domain and round-trip checks', async () => {
     fetchMock
       .mockResolvedValueOnce(jsonResponse({ home_domain: 'example.com' }))
       .mockResolvedValueOnce(textResponse(TOML))
-      .mockResolvedValueOnce(jsonResponse({ stellar_address: 'alice*example.com' }))
+      .mockResolvedValueOnce(jsonResponse({ stellar_address: 'carol*example.com' }))
       .mockResolvedValueOnce(jsonResponse({ account_id: ACCOUNT }));
-    await expect(resolveVerifiedName(ACCOUNT)).resolves.toBe('alice*example.com');
+    await expect(resolveVerifiedName(ACCOUNT)).resolves.toBe('carol*example.com');
   });
 
   it('uses a timeout signal for federation fetches', async () => {
     fetchMock
       .mockResolvedValueOnce(textResponse(TOML))
       .mockResolvedValueOnce(jsonResponse({ account_id: ACCOUNT }));
-    await resolveNameToAccount('bob*example.com');
+    await resolveNameToAccount('dave*example.com');
     for (const call of fetchMock.mock.calls) {
       expect(call[1]?.signal).toBeInstanceOf(AbortSignal);
     }

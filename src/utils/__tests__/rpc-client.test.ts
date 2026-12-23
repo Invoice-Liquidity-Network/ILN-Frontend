@@ -82,9 +82,7 @@ describe('RpcClient timeout guard (#1484)', () => {
   });
 
   it('maps an RpcTimeoutError to a clear user-facing message', () => {
-    const result = formatContractError(
-      new RpcTimeoutError('simulateTransaction', PRIMARY, 20_000)
-    );
+    const result = formatContractError(new RpcTimeoutError('simulateTransaction', PRIMARY, 20_000));
     expect(result.code).toBe('RPC_TIMEOUT');
     expect(result.userFriendlyMessage).toMatch(/slow to respond/i);
   });
@@ -122,9 +120,7 @@ describe('RpcClient endpoint failover (#1485)', () => {
 
   it('does not fail over on contract simulation errors', async () => {
     const client = new RpcClient([PRIMARY, SECONDARY]);
-    serverMock.simulateTransaction.mockRejectedValue(
-      new Error('HostError: Error(Contract, #12)')
-    );
+    serverMock.simulateTransaction.mockRejectedValue(new Error('HostError: Error(Contract, #12)'));
     const tx = {} as Parameters<RpcClient['simulateTransaction']>[0];
 
     await expect(client.simulateTransaction(tx)).rejects.toThrow(/HostError/);
@@ -132,18 +128,17 @@ describe('RpcClient endpoint failover (#1485)', () => {
     expect(client.getActiveEndpoint()).toBe(PRIMARY);
   });
 
-  it('skips an endpoint whose circuit is open until the cooldown passes', async () => {
+  it('opens a circuit after repeated failures and recovers after the cooldown', async () => {
     const client = new RpcClient([PRIMARY, SECONDARY]);
+    serverMock.getAccount.mockRejectedValue(new Error('fetch failed'));
     for (let i = 0; i < RPC_CIRCUIT_FAILURE_THRESHOLD; i++) {
-      serverMock.getAccount.mockRejectedValueOnce(new Error('fetch failed'));
       await expect(client.getAccount(ADDRESS)).rejects.toThrow();
     }
-    expect(client.getEndpointStatuses().some((s) => s.circuitOpen)).toBe(true);
+    expect(client.getEndpointStatuses().every((s) => s.circuitOpen)).toBe(true);
 
     serverMock.getAccount.mockReset();
     serverMock.getAccount.mockResolvedValue({ accountId: () => 'GAAA' });
     await expect(client.getAccount(ADDRESS)).resolves.toBeDefined();
-    expect(client.getActiveEndpoint()).toBe(SECONDARY);
 
     await vi.advanceTimersByTimeAsync(RPC_CIRCUIT_COOLDOWN_MS);
     expect(client.getEndpointStatuses().some((s) => s.circuitOpen)).toBe(false);

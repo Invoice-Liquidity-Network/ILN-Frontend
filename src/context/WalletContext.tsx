@@ -27,6 +27,7 @@ import {
   setWalletDisconnectMarker,
   getStoredWalletProvider,
   setStoredWalletProvider,
+  setStoredWalletAddress,
   WALLET_ADDRESS_STORAGE_KEY,
   WALLET_DISCONNECT_STORAGE_KEY,
   WALLET_SESSION_STORAGE_KEY,
@@ -56,11 +57,15 @@ import {
   authenticatedFetch,
   authenticateWithSep10,
   Sep10Error,
+  type Sep10Diagnostics,
   type Sep10Session,
 } from '@/utils/sep10';
 import { sep10Session } from '@/lib/sep10Session';
+import { getWalletErrorCode, type AuthErrorCode } from '@/lib/auth/errors';
 
 type WalletProviderName = WalletProviderType;
+
+const STORAGE_KEY = WALLET_ADDRESS_STORAGE_KEY;
 
 interface FreighterExtension {
   setNetwork?: (network: string) => Promise<void>;
@@ -95,6 +100,9 @@ export interface WalletContextType {
   walletNetwork: string | null;
   roles: WalletRole[];
   rolesLoading: boolean;
+  authStatus: 'idle' | 'authenticating' | 'authenticated' | 'error' | 'expired';
+  authError: Sep10Error | null;
+  authDiagnostics: Sep10Diagnostics;
   /** True when another tab changed the wallet session and this tab was cleared. */
   sessionConflict: boolean;
   connect: () => Promise<void>;
@@ -165,6 +173,20 @@ export const WalletProvider: React.FC<WalletProviderProps> = ({
   const [walletNetwork, setWalletNetwork] = useState<string | null>(null);
   const [roles, setRoles] = useState<WalletRole[]>([]);
   const [rolesLoading, setRolesLoading] = useState(false);
+  const [authStatus, setAuthStatus] = useState<
+    'idle' | 'authenticating' | 'authenticated' | 'error' | 'expired'
+  >('idle');
+  const [authError, setAuthError] = useState<Sep10Error | null>(null);
+  const [authDiagnostics, setAuthDiagnostics] = useState<Sep10Diagnostics>({
+    domain: null,
+    network: NETWORK_NAME,
+    expiresAt: null,
+    serverHealth: 'unknown',
+  });
+  const [authSession, setAuthSessionState] = useState<Sep10Session | null>(null);
+  const authSessionRef = useRef<Sep10Session | null>(null);
+  const authSessionVersion = useRef(0);
+  const activeAddress = useRef<string | null>(null);
   const [sessionConflict, setSessionConflict] = useState(false);
   // Which provider to connect with is chosen in the selection modal (#2).
   const [isSelectingProvider, setIsSelectingProvider] = useState(false);
@@ -186,7 +208,7 @@ export const WalletProvider: React.FC<WalletProviderProps> = ({
         homeDomain: session.homeDomain,
       });
     } else if (previous) {
-      sep10Session.clearSession("account_changed");
+      sep10Session.clearSession('account_changed');
     }
   }, []);
 
@@ -355,35 +377,6 @@ export const WalletProvider: React.FC<WalletProviderProps> = ({
     }
   }, []);
 
-  const checkConnection = useCallback(async () => {
-    try {
-      const savedProvider = getStoredWalletProvider();
-      if (hasWalletDisconnectMarker()) return;
-      if (savedProvider === 'walletconnect') {
-        await attemptSilentReconnect();
-        return;
-      }
-      if (savedProvider && savedProvider !== 'freighter') return;
-      const installed = extractConnectionState(await isConnected());
-      setIsInstalled(installed);
-
-      if (installed) {
-        const { address } = await getAddress();
-        if (address) {
-          updateAddress(address);
-          localStorage.setItem(STORAGE_KEY, address);
-        setStoredWalletProvider('freighter');
-        clearWalletDisconnectMarker();
-        await checkNetwork();
-        // Background refresh: must not block connection setup.
-        void reconcileStaleTransactions();
-        }
-      }
-    } catch (e) {
-      console.error('Check connection failed', e);
-    }
-  }, [attemptSilentReconnect, checkNetwork, updateAddress]);
-
   const checkActiveWallet = useCallback(async () => {
     if (!address || checkingWalletRef.current) return;
     const provider = selectedProvider ?? getStoredWalletProvider();
@@ -427,7 +420,7 @@ export const WalletProvider: React.FC<WalletProviderProps> = ({
         return;
       }
 
-          if (walletAddress !== address) {
+      if (walletAddress !== address) {
         clearWalletStorage();
         localStorage.setItem(STORAGE_KEY, walletAddress);
         setStoredWalletProvider('freighter');
@@ -512,6 +505,35 @@ export const WalletProvider: React.FC<WalletProviderProps> = ({
       setIsReconnecting(false);
     }
   }, [checkNetwork, updateAddress]);
+
+  const checkConnection = useCallback(async () => {
+    try {
+      const savedProvider = getStoredWalletProvider();
+      if (hasWalletDisconnectMarker()) return;
+      if (savedProvider === 'walletconnect') {
+        await attemptSilentReconnect();
+        return;
+      }
+      if (savedProvider && savedProvider !== 'freighter') return;
+      const installed = extractConnectionState(await isConnected());
+      setIsInstalled(installed);
+
+      if (installed) {
+        const { address } = await getAddress();
+        if (address) {
+          updateAddress(address);
+          localStorage.setItem(STORAGE_KEY, address);
+          setStoredWalletProvider('freighter');
+          clearWalletDisconnectMarker();
+          await checkNetwork();
+          // Background refresh: must not block connection setup.
+          void reconcileStaleTransactions();
+        }
+      }
+    } catch (e) {
+      console.error('Check connection failed', e);
+    }
+  }, [attemptSilentReconnect, checkNetwork, updateAddress]);
 
   useEffect(() => {
     const timeout = window.setTimeout(() => {
@@ -1001,57 +1023,149 @@ export const WalletProvider: React.FC<WalletProviderProps> = ({
     [address, selectedProvider, walletNetwork, sessionConflict, checkNetwork, addToast]
   );
 
-    const authenticate = useCallback(async () => {
-      if (!address) {
-        const error = new Sep10Error('AUTH_REQUIRED', 'Connect a wallet before authenticating.');
-        setAuthError(error);
-        setAuthStatus('error');
-        throw error;
-      }
-      if (selectedProvider !== 'freighter') {
-        const error = new Sep10Error(
-          'CONFIGURATION',
-          'SEP-10 signing is currently available with Freighter only.'
+  const authenticate = useCallback(async () => {
+    if (!address) {
+      const error = new Sep10Error('AUTH_REQUIRED', 'Connect a wallet before authenticating.');
+      setAuthError(error);
+      setAuthStatus('error');
+      throw error;
+    }
+    if (selectedProvider !== 'freighter') {
+      const error = new Sep10Error(
+        'CONFIGURATION',
+        'SEP-10 signing is currently available with Freighter only.'
+      );
+      setAuthError(error);
+      setAuthStatus('error');
+      throw error;
+    }
+
+    const expectedAddress = address;
+    const sessionVersion = authSessionVersion.current;
+    const assertWalletIdentity = async () => {
+      if (
+        authSessionVersion.current !== sessionVersion ||
+        activeAddress.current !== expectedAddress
+      ) {
+        throw new Sep10Error(
+          'IDENTITY_CHANGED',
+          'The connected wallet changed during authentication. Retry with the active wallet.'
         );
+      }
+
+      let currentAddress: string | null;
+      try {
+        const result = await getAddress();
+        currentAddress = result.address;
+        if (result.error) currentAddress = null;
+      } catch (cause) {
+        throw new Sep10Error(
+          'IDENTITY_CHANGED',
+          'The active wallet identity could not be verified.',
+          {
+            cause,
+          }
+        );
+      }
+      if (currentAddress !== expectedAddress) {
+        throw new Sep10Error(
+          'IDENTITY_CHANGED',
+          'The active wallet account changed. Reconnect the intended wallet and retry.'
+        );
+      }
+
+      let currentNetwork: string | null;
+      try {
+        currentNetwork = extractNetworkName(await getNetwork());
+      } catch (cause) {
+        throw new Sep10Error(
+          'NETWORK_MISMATCH',
+          'The active wallet network could not be verified.',
+          {
+            cause,
+          }
+        );
+      }
+      if (!currentNetwork || getMismatchDetails(currentNetwork).walletMismatch) {
+        throw new Sep10Error(
+          'NETWORK_MISMATCH',
+          `Switch the wallet to ${NETWORK_NAME} before authenticating.`
+        );
+      }
+    };
+
+    setAuthStatus('authenticating');
+    setAuthError(null);
+    setAuthSession(null);
+    try {
+      const session = await authenticateWithSep10({
+        address: expectedAddress,
+        homeDomain: SEP10_HOME_DOMAIN || window.location.hostname,
+        network: NETWORK_NAME,
+        networkPassphrase: NETWORK_PASSPHRASE,
+        signTransaction: signTx,
+        assertWalletIdentity,
+        onDiagnostics: setAuthDiagnostics,
+      });
+      await assertWalletIdentity();
+      setAuthSession(session);
+      setAuthStatus('authenticated');
+    } catch (cause) {
+      const error =
+        cause instanceof Sep10Error
+          ? cause
+          : new Sep10Error(
+              'SERVER_UNAVAILABLE',
+              'SEP-10 authentication failed. Retry to continue.',
+              {
+                cause,
+              }
+            );
+      if (authSessionVersion.current === sessionVersion) {
         setAuthError(error);
-        setAuthStatus('error');
+        setAuthStatus(error.code === 'AUTH_REQUIRED' ? 'expired' : 'error');
+      }
+      throw error;
+    }
+  }, [address, selectedProvider, signTx]);
+
+  const authenticatedRequest = useCallback(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (
+        !address ||
+        selectedProvider !== 'freighter' ||
+        !authSession ||
+        authSession.address !== address ||
+        activeAddress.current !== address ||
+        authSession.expiresAt <= Date.now()
+      ) {
+        const error = new Sep10Error(
+          'AUTH_REQUIRED',
+          'Authenticate the connected wallet before accessing this resource.'
+        );
+        setAuthSession(null);
+        setAuthStatus('expired');
+        setAuthError(error);
         throw error;
       }
 
-      const expectedAddress = address;
-      const sessionVersion = authSessionVersion.current;
-      const assertWalletIdentity = async () => {
-        if (
-          authSessionVersion.current !== sessionVersion ||
-          activeAddress.current !== expectedAddress
-        ) {
-          throw new Sep10Error(
-            'IDENTITY_CHANGED',
-            'The connected wallet changed during authentication. Retry with the active wallet.'
-          );
-        }
-
-        let currentAddress: string | null;
+      try {
+        let currentWallet: Awaited<ReturnType<typeof getAddress>>;
         try {
-          const result = await getAddress();
-          currentAddress = result.address;
-          if (result.error) currentAddress = null;
+          currentWallet = await getAddress();
         } catch (cause) {
           throw new Sep10Error(
             'IDENTITY_CHANGED',
             'The active wallet identity could not be verified.',
-            {
-              cause,
-            }
+            { cause }
           );
         }
-        if (currentAddress !== expectedAddress) {
+        if (currentWallet.error || currentWallet.address !== authSession.address) {
           throw new Sep10Error(
             'IDENTITY_CHANGED',
-            'The active wallet account changed. Reconnect the intended wallet and retry.'
+            'The active wallet changed. Authenticate again before making this request.'
           );
         }
-
         let currentNetwork: string | null;
         try {
           currentNetwork = extractNetworkName(await getNetwork());
@@ -1067,167 +1181,80 @@ export const WalletProvider: React.FC<WalletProviderProps> = ({
         if (!currentNetwork || getMismatchDetails(currentNetwork).walletMismatch) {
           throw new Sep10Error(
             'NETWORK_MISMATCH',
-            `Switch the wallet to ${NETWORK_NAME} before authenticating.`
+            `Switch the wallet to ${NETWORK_NAME} before making this request.`
           );
         }
-      };
-
-      setAuthStatus('authenticating');
-      setAuthError(null);
-      setAuthSession(null);
-      try {
-        const session = await authenticateWithSep10({
-          address: expectedAddress,
-          homeDomain: SEP10_HOME_DOMAIN || window.location.hostname,
-          network: NETWORK_NAME,
-          networkPassphrase: NETWORK_PASSPHRASE,
-          signTransaction: signTx,
-          assertWalletIdentity,
-          onDiagnostics: setAuthDiagnostics,
-        });
-        await assertWalletIdentity();
-        setAuthSession(session);
-        setAuthStatus('authenticated');
+        return await authenticatedFetch(input, authSession, init);
       } catch (cause) {
-        const error =
-          cause instanceof Sep10Error
-            ? cause
-            : new Sep10Error(
-                'SERVER_UNAVAILABLE',
-                'SEP-10 authentication failed. Retry to continue.',
-                {
-                  cause,
-                }
-              );
-        if (authSessionVersion.current === sessionVersion) {
-          setAuthError(error);
-          setAuthStatus(error.code === 'AUTH_REQUIRED' ? 'expired' : 'error');
+        if (cause instanceof Sep10Error) {
+          if (
+            cause.code === 'HTTP_UNAUTHORIZED' ||
+            cause.code === 'IDENTITY_CHANGED' ||
+            cause.code === 'NETWORK_MISMATCH'
+          ) {
+            setAuthSession(null);
+            setAuthStatus(cause.code === 'NETWORK_MISMATCH' ? 'error' : 'expired');
+          }
+          setAuthError(cause);
         }
-        throw error;
+        throw cause;
       }
-    }, [address, selectedProvider, signTx]);
+    },
+    [address, authSession, selectedProvider]
+  );
 
-    const authenticatedRequest = useCallback(
-      async (input: RequestInfo | URL, init?: RequestInit) => {
-        if (
-          !address ||
-          selectedProvider !== 'freighter' ||
-          !authSession ||
-          authSession.address !== address ||
-          activeAddress.current !== address ||
-          authSession.expiresAt <= Date.now()
-        ) {
-          const error = new Sep10Error(
-            'AUTH_REQUIRED',
-            'Authenticate the connected wallet before accessing this resource.'
-          );
-          setAuthSession(null);
-          setAuthStatus('expired');
-          setAuthError(error);
-          throw error;
-        }
+  const handleSelectWalletConnect = () => {
+    setAuthSession(null);
+    setAuthStatus('idle');
+    setAuthError(null);
+    void connectWalletConnectProvider();
+  };
 
-        try {
-          let currentWallet: Awaited<ReturnType<typeof getAddress>>;
-          try {
-            currentWallet = await getAddress();
-          } catch (cause) {
-            throw new Sep10Error(
-              'IDENTITY_CHANGED',
-              'The active wallet identity could not be verified.',
-              { cause }
-            );
-          }
-          if (currentWallet.error || currentWallet.address !== authSession.address) {
-            throw new Sep10Error(
-              'IDENTITY_CHANGED',
-              'The active wallet changed. Authenticate again before making this request.'
-            );
-          }
-          let currentNetwork: string | null;
-          try {
-            currentNetwork = extractNetworkName(await getNetwork());
-          } catch (cause) {
-            throw new Sep10Error(
-              'NETWORK_MISMATCH',
-              'The active wallet network could not be verified.',
-              {
-                cause,
-              }
-            );
-          }
-          if (!currentNetwork || getMismatchDetails(currentNetwork).walletMismatch) {
-            throw new Sep10Error(
-              'NETWORK_MISMATCH',
-              `Switch the wallet to ${NETWORK_NAME} before making this request.`
-            );
-          }
-          return await authenticatedFetch(input, authSession, init);
-        } catch (cause) {
-          if (cause instanceof Sep10Error) {
-            if (
-              cause.code === 'HTTP_UNAUTHORIZED' ||
-              cause.code === 'IDENTITY_CHANGED' ||
-              cause.code === 'NETWORK_MISMATCH'
-            ) {
-              setAuthSession(null);
-              setAuthStatus(cause.code === 'NETWORK_MISMATCH' ? 'error' : 'expired');
-            }
-            setAuthError(cause);
-          }
-          throw cause;
-        }
-      },
-      [address, authSession, selectedProvider]
-    );
-
-    const handleSelectWalletConnect = () => {
-      setAuthSession(null);
-      setAuthStatus('idle');
-      setAuthError(null);
-      void connectWalletConnectProvider();
-    };
-
-    return (
-      <WalletContext.Provider
-        value={{
-          address,
-          isConnected: !!address,
-          isInstalled,
-          isReconnecting,
-          preferredWalletProvider: selectedProvider,
-          error,
-          errorCode,
-          networkMismatch,
-          rpcMismatch,
-          mismatchDetails,
-          switchingNetwork,
-          walletNetwork: walletNetwork ? normalizeWalletNetwork(walletNetwork) : null,
-          roles,
-          rolesLoading,
-          sessionConflict,
-          connect,
-          connectWalletConnect: connectWalletConnectProvider,
-          disconnect,
-          signTx,
-          switchNetwork,
-          resetIdleTimer,
-        }}
-      >
-        {children}
-        {isSelectingProvider ? (
-          <WalletSelectionModal
-            onClose={() => {
-              setIsSelectingProvider(false);
-              setOpenWalletConnectByDefault(false);
-            }}
-            onSelectFreighter={() => void connectFreighter()}
-            onSelectWalletConnect={handleSelectWalletConnect}
-            initialWalletConnectView={openWalletConnectByDefault}
-          />
-        ) : null}
-      </WalletContext.Provider>
-    );
+  return (
+    <WalletContext.Provider
+      value={{
+        address,
+        isConnected: !!address,
+        isInstalled,
+        isReconnecting,
+        preferredWalletProvider: selectedProvider,
+        error,
+        errorCode,
+        networkMismatch,
+        rpcMismatch,
+        mismatchDetails,
+        switchingNetwork,
+        walletNetwork: walletNetwork ? normalizeWalletNetwork(walletNetwork) : null,
+        roles,
+        rolesLoading,
+        authStatus,
+        authError,
+        authDiagnostics,
+        sessionConflict,
+        connect,
+        connectWalletConnect: connectWalletConnectProvider,
+        disconnect,
+        signTx,
+        switchNetwork,
+        resetIdleTimer,
+        authenticate,
+        authenticatedRequest,
+      }}
+    >
+      {children}
+      {isSelectingProvider ? (
+        <WalletSelectionModal
+          onClose={() => {
+            setIsSelectingProvider(false);
+            setOpenWalletConnectByDefault(false);
+          }}
+          onSelectFreighter={() => void connectFreighter()}
+          onSelectWalletConnect={handleSelectWalletConnect}
+          initialWalletConnectView={openWalletConnectByDefault}
+        />
+      ) : null}
+    </WalletContext.Provider>
+  );
 };
 
 export const useWallet = () => {

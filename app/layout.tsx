@@ -1,5 +1,5 @@
-import type { Metadata } from "next";
-import { headers } from "next/headers";
+import type { Metadata } from 'next';
+import { headers } from 'next/headers';
 import React, { Suspense } from 'react';
 import './globals.css';
 import I18nProvider from '@/components/I18nProvider';
@@ -31,7 +31,7 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const nonce = (await headers()).get("x-nonce") ?? undefined;
+  const nonce = (await headers()).get('x-nonce') ?? undefined;
   return (
     <html lang="en" className="scroll-smooth" suppressHydrationWarning>
       <head>
@@ -84,28 +84,28 @@ export default async function RootLayout({
               <WalletProvider>
                 <NotificationProvider>
                   <SubscriptionProvider>
-                  <KeyboardShortcutsProvider>
-                    <OfflineBanner />
-                    <NetworkMismatchBanner />
-                    <MaintenanceModeBanner />
-                    <MainnetLaunchBanner />
-                    <FABProvider />
-                    <div className="min-h-screen flex flex-col">
-                      <div className="flex-1">
-                        <Suspense fallback={null}>{children}</Suspense>
+                    <KeyboardShortcutsProvider>
+                      <OfflineBanner />
+                      <NetworkMismatchBanner />
+                      <MaintenanceModeBanner />
+                      <MainnetLaunchBanner />
+                      <FABProvider />
+                      <div className="min-h-screen flex flex-col">
+                        <div className="flex-1">
+                          <Suspense fallback={null}>{children}</Suspense>
+                        </div>
                       </div>
-                    </div>
-                    <Suspense fallback={null}>
-                      <OnboardingFlow />
-                    </Suspense>
-                    <Suspense fallback={null}>
-                      <WhatsNewModal />
-                    </Suspense>
-                    <Suspense fallback={null}>
-                      <CommandPalette />
-                    </Suspense>
-                    <FeedbackWidget />
-                  </KeyboardShortcutsProvider>
+                      <Suspense fallback={null}>
+                        <OnboardingFlow />
+                      </Suspense>
+                      <Suspense fallback={null}>
+                        <WhatsNewModal />
+                      </Suspense>
+                      <Suspense fallback={null}>
+                        <CommandPalette />
+                      </Suspense>
+                      <FeedbackWidget />
+                    </KeyboardShortcutsProvider>
                   </SubscriptionProvider>
                 </NotificationProvider>
               </WalletProvider>

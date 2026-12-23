@@ -4,11 +4,15 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import InvoiceDetailPage from '../app/i/[id]/page';
 import { getInvoice, Invoice } from '@/utils/soroban';
 
-vi.mock('@/utils/soroban', () => ({
-  getInvoice: vi.fn(),
-  payInvoice: vi.fn(),
-  fundInvoice: vi.fn(),
-}));
+vi.mock('@/utils/soroban', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/utils/soroban')>();
+  return {
+    ...actual,
+    getInvoice: vi.fn(),
+    payInvoice: vi.fn(),
+    fundInvoice: vi.fn(),
+  };
+});
 
 vi.mock('@/components/Navbar', () => ({
   default: () => <nav data-testid="navbar">Navbar</nav>,
@@ -21,12 +25,19 @@ vi.mock('@/context/WalletContext', () => ({
   }),
 }));
 
+vi.mock('@/context/ToastContext', () => ({
+  useToast: () => ({ addToast: vi.fn(() => 'toast-1'), updateToast: vi.fn() }),
+}));
+
 vi.mock('@/hooks/useApprovedTokens', () => ({
   useApprovedTokens: () => ({
     tokenMap: new Map(),
     defaultToken: { contractId: 'CUSDC', symbol: 'USDC', decimals: 7 },
   }),
 }));
+
+const resolvedParams = (id: string) =>
+  Object.assign(Promise.resolve({ id }), { _resolvedValue: { id } }) as Promise<{ id: string }>;
 
 describe('InvoiceDetailPage route consistency', () => {
   const mockInvoice: Invoice = {
@@ -46,8 +57,7 @@ describe('InvoiceDetailPage route consistency', () => {
 
   it('renders invoice details for canonical numeric ID', async () => {
     vi.mocked(getInvoice).mockResolvedValueOnce(mockInvoice);
-
-    render(<InvoiceDetailPage params={Promise.resolve({ id: '42' })} />);
+    render(<InvoiceDetailPage params={resolvedParams('42')} />);
 
     await waitFor(() => {
       expect(screen.getByText('Invoice #42')).toBeInTheDocument();
@@ -55,7 +65,7 @@ describe('InvoiceDetailPage route consistency', () => {
   });
 
   it('handles malformed / non-numeric route ID without throwing', async () => {
-    render(<InvoiceDetailPage params={Promise.resolve({ id: 'not-a-number' })} />);
+    render(<InvoiceDetailPage params={resolvedParams('not-a-number')} />);
 
     await waitFor(() => {
       expect(screen.getByText('Invoice Not Found')).toBeInTheDocument();
@@ -66,7 +76,7 @@ describe('InvoiceDetailPage route consistency', () => {
   it('handles missing invoice ID gracefully', async () => {
     vi.mocked(getInvoice).mockResolvedValueOnce(null as any);
 
-    render(<InvoiceDetailPage params={Promise.resolve({ id: '999999' })} />);
+    render(<InvoiceDetailPage params={resolvedParams('999999')} />);
 
     await waitFor(() => {
       expect(screen.getByText('Invoice Not Found')).toBeInTheDocument();
@@ -77,7 +87,7 @@ describe('InvoiceDetailPage route consistency', () => {
   it('handles network / RPC error gracefully', async () => {
     vi.mocked(getInvoice).mockRejectedValueOnce(new Error('Network error'));
 
-    render(<InvoiceDetailPage params={Promise.resolve({ id: '42' })} />);
+    render(<InvoiceDetailPage params={resolvedParams('42')} />);
 
     await waitFor(() => {
       expect(screen.getByText('Invoice Not Found')).toBeInTheDocument();

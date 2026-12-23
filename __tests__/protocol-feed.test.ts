@@ -36,9 +36,9 @@ describe('isProtocolFeedEventType', () => {
 
 describe('protocolFeedEventKey & replay/reorg deduplication (#1282)', () => {
   it('computes canonical keys and ignores non-feed or missing-id events', () => {
-    expect(
-      protocolFeedEventKey({ type: 'InvoiceFunded', invoiceId: 42n, ledger: 10 })
-    ).toBe('InvoiceFunded:42');
+    expect(protocolFeedEventKey({ type: 'InvoiceFunded', invoiceId: 42n, ledger: 10 })).toBe(
+      'InvoiceFunded:42'
+    );
     expect(protocolFeedEventKey({ type: 'InvoiceCancelled', invoiceId: 42n })).toBeNull();
     expect(protocolFeedEventKey({ type: 'InvoiceFunded' })).toBeNull();
   });
@@ -87,7 +87,14 @@ describe('protocolFeedEventKey & replay/reorg deduplication (#1282)', () => {
   it('replaces missing timestamp metadata on same ledger when corrected timestamp arrives', () => {
     const merged = mergeProtocolFeedEvents(
       [{ type: 'InvoiceSubmitted', invoiceId: 9n, ledger: 50 }],
-      [{ type: 'InvoiceSubmitted', invoiceId: 9n, ledger: 50, createdAt: '2025-06-15T12:00:00.000Z' }]
+      [
+        {
+          type: 'InvoiceSubmitted',
+          invoiceId: 9n,
+          ledger: 50,
+          createdAt: '2025-06-15T12:00:00.000Z',
+        },
+      ]
     );
     expect(merged).toHaveLength(1);
     expect(merged[0]?.createdAt).toBe('2025-06-15T12:00:00.000Z');

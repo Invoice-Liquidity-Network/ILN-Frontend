@@ -8,7 +8,13 @@
  * read paths behave as they do offline.
  */
 
-import { Account, nativeToScVal, rpc, type Transaction } from '@stellar/stellar-sdk';
+import {
+  Account,
+  nativeToScVal,
+  rpc,
+  SorobanDataBuilder,
+  type Transaction,
+} from '@stellar/stellar-sdk';
 import { vi } from 'vitest';
 import type { ProposalValidationContext } from '@/lib/governance/contract-schema';
 import { FEE_RATE_RANGE, MAX_DISCOUNT_RATE_RANGE } from '@/lib/governance/chain-parameters';
@@ -63,7 +69,7 @@ export function stubProposalRpc(options: ProposalRpcStubOptions = {}) {
       const fn = invokedFunction(tx as Transaction);
       if (fn === 'get_voting_power') {
         return {
-          transactionData: {},
+          transactionData: new SorobanDataBuilder(),
           minResourceFee: '100',
           events: [],
           latestLedger: 1,
@@ -85,7 +91,7 @@ export function stubProposalRpc(options: ProposalRpcStubOptions = {}) {
         } as unknown as rpc.Api.SimulateTransactionResponse;
       }
       return {
-        transactionData: {},
+        transactionData: new SorobanDataBuilder(),
         minResourceFee: '100',
         events: [],
         latestLedger: 1,

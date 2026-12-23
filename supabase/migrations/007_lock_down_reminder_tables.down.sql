@@ -1,4 +1,4 @@
--- Rollback for 003_lock_down_reminder_tables.sql
+-- Rollback for 007_lock_down_reminder_tables.sql
 --
 -- WARNING: this restores the 001 allow-all policies and grants. Anyone holding
 -- the public anon key can then read payer emails and rewrite reminder

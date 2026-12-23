@@ -100,8 +100,7 @@ export function assessDefaultRateHistory(
   const staleMonthsLag = parseBucketMonthsLag(latest.date, now);
   const staleHistory =
     staleMonthsLag !== null && staleMonthsLag >= DEFAULT_RATE_STALE_MONTHS_THRESHOLD;
-  const insufficientHistory =
-    totalFunded < DEFAULT_RATE_MIN_FUNDED_SAMPLE || latest.funded <= 0;
+  const insufficientHistory = totalFunded < DEFAULT_RATE_MIN_FUNDED_SAMPLE || latest.funded <= 0;
 
   return {
     totalDefaulted,

@@ -123,16 +123,16 @@ describe('POST /api/reminders/unsubscribe', () => {
       data: { unsubscribe_token: nonce },
       error: null,
     });
-    (mockSupabase.update as ReturnType<typeof vi.fn>).mockResolvedValue({ error: null });
+    (mockSupabase.update as ReturnType<typeof vi.fn>).mockReturnValue({
+      eq: vi.fn().mockResolvedValue({ error: null }),
+    });
 
     const res = await POST(makePostRequest({ address: ADDRESS_A, token }));
     const html = await res.text();
 
     expect(res.status).toBe(200);
     expect(html).toContain('unsubscribed');
-    expect(mockSupabase.update).toHaveBeenCalledWith(
-      expect.objectContaining({ enabled: false })
-    );
+    expect(mockSupabase.update).toHaveBeenCalledWith(expect.objectContaining({ enabled: false }));
   });
 
   it('returns 400 (not 200) for an invalid token', async () => {

@@ -176,7 +176,9 @@ describe('ProtocolStatsScreen', () => {
     });
     render(<ProtocolStatsScreen />);
 
-    expect(screen.queryByText(/Live overview of the Invoice Liquidity Network/i)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Live overview of the Invoice Liquidity Network/i)
+    ).not.toBeInTheDocument();
     const staleBanner = screen.getByTestId('protocol-stats-stale-banner');
     expect(staleBanner).toHaveTextContent(/ledger #510,000/i);
     expect(staleBanner).toHaveTextContent(/20 minutes ago/i);
@@ -194,7 +196,9 @@ describe('ProtocolStatsScreen', () => {
     });
     render(<ProtocolStatsScreen />);
 
-    expect(screen.queryByText(/Live overview of the Invoice Liquidity Network/i)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Live overview of the Invoice Liquidity Network/i)
+    ).not.toBeInTheDocument();
     expect(screen.getByText(/indexer freshness could not be verified/i)).toBeInTheDocument();
     expect(screen.getByTestId('protocol-stats-freshness')).toHaveTextContent(/freshness unknown/i);
   });

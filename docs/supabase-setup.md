@@ -44,13 +44,13 @@ The tool only generates SQL. It never connects to a database, so it needs no cre
 
 ### Available Migration Commands
 
-| Command                                           | Purpose                                                                        |
-| :------------------------------------------------ | :----------------------------------------------------------------------------- |
-| `pnpm run db:status [--applied applied.json]`     | List migrations, rollback readiness and, with applied state, what is pending   |
-| `pnpm run db:verify`                              | Fail on duplicate versions and on missing or empty migration/rollback scripts  |
-| `pnpm run db:migrate [--applied applied.json]`    | Generate the SQL for pending migrations                                        |
-| `pnpm run db:rollback --applied applied.json`     | Generate the SQL that rolls back the highest applied version                   |
-| `pnpm run db:dry-run up\|down [--applied <file>]` | Same output as `db:migrate` / `db:rollback`, labeled as a plan                 |
+| Command                                           | Purpose                                                                       |
+| :------------------------------------------------ | :---------------------------------------------------------------------------- |
+| `pnpm run db:status [--applied applied.json]`     | List migrations, rollback readiness and, with applied state, what is pending  |
+| `pnpm run db:verify`                              | Fail on duplicate versions and on missing or empty migration/rollback scripts |
+| `pnpm run db:migrate [--applied applied.json]`    | Generate the SQL for pending migrations                                       |
+| `pnpm run db:rollback --applied applied.json`     | Generate the SQL that rolls back the highest applied version                  |
+| `pnpm run db:dry-run up\|down [--applied <file>]` | Same output as `db:migrate` / `db:rollback`, labeled as a plan                |
 
 SQL goes to stdout and messages to stderr. To save the SQL, call the script directly so that pnpm's own output is not included: `node scripts/migrate-supabase.mjs up --applied applied.json > up.sql`.
 
@@ -110,21 +110,21 @@ If a frontend release must be rolled back due to a critical incident (SEV-1):
 
 ## Migration History
 
-| Version | Migration Script | Rollback Script | Purpose |
-| :--- | :--- | :--- | :--- |
-| `001` | [001_init_reminders.sql](../supabase/migrations/001_init_reminders.sql) | [001_init_reminders.down.sql](../supabase/migrations/001_init_reminders.down.sql) | Initial tables for reminder preferences & sent logs |
-| `002` | [002_add_reminder_frequency_column.sql](../supabase/migrations/002_add_reminder_frequency_column.sql) | [002_add_reminder_frequency_column.down.sql](../supabase/migrations/002_add_reminder_frequency_column.down.sql) | Additive reminder frequency preference field |
+| Version | Migration Script                                                                                      | Rollback Script                                                                                                 | Purpose                                             |
+| :------ | :---------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------- |
+| `001`   | [001_init_reminders.sql](../supabase/migrations/001_init_reminders.sql)                               | [001_init_reminders.down.sql](../supabase/migrations/001_init_reminders.down.sql)                               | Initial tables for reminder preferences & sent logs |
+| `002`   | [002_add_reminder_frequency_column.sql](../supabase/migrations/002_add_reminder_frequency_column.sql) | [002_add_reminder_frequency_column.down.sql](../supabase/migrations/002_add_reminder_frequency_column.down.sql) | Additive reminder frequency preference field        |
 
 ## Production RLS posture for reminder tables (#1395)
 
 Production must not have the allow-all policies from `001_init_reminders.sql`.
 Those policies were written for local development only. Migration
-`003_lock_down_reminder_tables.sql` removes them.
+`007_lock_down_reminder_tables.sql` removes them.
 
-| Table | Anon / authenticated | Service role (server code only) |
-| --- | --- | --- |
-| `reminder_preferences` | No privileges, no policies | Full access (bypasses RLS) |
-| `sent_reminders` | No privileges, no policies | Full access (bypasses RLS) |
+| Table                  | Anon / authenticated       | Service role (server code only) |
+| ---------------------- | -------------------------- | ------------------------------- |
+| `reminder_preferences` | No privileges, no policies | Full access (bypasses RLS)      |
+| `sent_reminders`       | No privileges, no policies | Full access (bypasses RLS)      |
 
 What this means in practice:
 
@@ -153,7 +153,7 @@ curl "$NEXT_PUBLIC_SUPABASE_URL/rest/v1/sent_reminders?select=*" \
 
 ### Do not reapply the local-dev policies
 
-`003_lock_down_reminder_tables.down.sql` restores the allow-all policies and
+`007_lock_down_reminder_tables.down.sql` restores the allow-all policies and
 grants. It is marked as unsafe for production. Run it only on a disposable local
 database. Never run it against a project that holds real payer data.
 
@@ -165,5 +165,5 @@ database. Never run it against a project that holds real payer data.
   They cannot read the full email or change the destination through the preference
   routes. The `POST /api/reminders` opt-in route still accepts an address without
   proof, so it can still set a destination for any address.
-| `003` | [003_sep10_auth_challenges.sql](../supabase/migrations/003_sep10_auth_challenges.sql) | [003_sep10_auth_challenges.down.sql](../supabase/migrations/003_sep10_auth_challenges.down.sql) | One-time SEP-10 challenge store |
-| `004` | [004_dispute_submissions.sql](../supabase/migrations/004_dispute_submissions.sql) | [004_dispute_submissions.down.sql](../supabase/migrations/004_dispute_submissions.down.sql) | Dispute records and private evidence bucket |
+  | `003` | [003_sep10_auth_challenges.sql](../supabase/migrations/003_sep10_auth_challenges.sql) | [003_sep10_auth_challenges.down.sql](../supabase/migrations/003_sep10_auth_challenges.down.sql) | One-time SEP-10 challenge store |
+  | `004` | [004_dispute_submissions.sql](../supabase/migrations/004_dispute_submissions.sql) | [004_dispute_submissions.down.sql](../supabase/migrations/004_dispute_submissions.down.sql) | Dispute records and private evidence bucket |

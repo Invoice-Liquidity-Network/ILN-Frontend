@@ -3,9 +3,17 @@ export interface GovernanceSignerHarness {
   sign: (xdr: string) => Promise<string>;
 }
 
-export function createGovernanceSignerHarness(signedXdr = 'signed-governance-xdr'): GovernanceSignerHarness {
+export function createGovernanceSignerHarness(
+  signedXdr = 'signed-governance-xdr'
+): GovernanceSignerHarness {
   const submittedXdr: string[] = [];
-  return { submittedXdr, sign: async (xdr: string) => { submittedXdr.push(xdr); return signedXdr; } };
+  return {
+    submittedXdr,
+    sign: async (xdr: string) => {
+      submittedXdr.push(xdr);
+      return signedXdr;
+    },
+  };
 }
 
 export function assertSignedGovernanceResult(result: string): void {
@@ -13,4 +21,3 @@ export function assertSignedGovernanceResult(result: string): void {
     throw new Error('Governance mutation returned an unsigned or fabricated transaction result.');
   }
 }
-

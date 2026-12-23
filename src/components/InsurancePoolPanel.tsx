@@ -141,7 +141,7 @@ export default function InsurancePoolPanel() {
           <span className={`text-xs font-medium ${healthStatus.color}`}>{healthStatus.label}</span>
         </div>
         <div className="h-3 w-full bg-surface-container-highest rounded-full overflow-hidden">
-                    <div
+          <div
             className={`h-full rounded-full ${healthStatus.fill}`}
             style={{ width: healthStatus.width }}
           />

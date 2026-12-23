@@ -8,7 +8,7 @@ const updateToast = vi.fn();
 const executeMock = vi.fn();
 
 const walletState = {
-  address: 'GCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC6',
+  address: 'GDH4NPGHGUTWQV55OKVVZNVUZ6FG6BDFGVWKJODUJPQGJTMAAGCI3KI6',
   isConnected: true,
   isInstalled: true,
   error: null as string | null,
@@ -33,7 +33,9 @@ const protocolCapsMock = {
 
 vi.mock('@stellar/freighter-api', () => ({
   isConnected: vi.fn().mockResolvedValue(true),
-  getAddress: vi.fn().mockResolvedValue({ address: 'GCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC6' }),
+  getAddress: vi
+    .fn()
+    .mockResolvedValue({ address: 'GDH4NPGHGUTWQV55OKVVZNVUZ6FG6BDFGVWKJODUJPQGJTMAAGCI3KI6' }),
   setAllowed: vi.fn().mockResolvedValue(true),
   signTransaction: vi.fn().mockResolvedValue({ signedTxXdr: 'signed-xdr' }),
   getNetwork: vi.fn().mockResolvedValue({ network: 'TESTNET' }),
@@ -73,6 +75,7 @@ vi.mock('../../hooks/useTransaction', () => ({
 vi.mock('../../utils/soroban', () => ({
   submitInvoiceTransaction: vi.fn(),
   submitSignedTransaction: vi.fn(),
+  TransactionTimeoutError: class TransactionTimeoutError extends Error {},
 }));
 
 const VALID_STELLAR_PAYER = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
@@ -109,18 +112,11 @@ describe('SubmitInvoiceForm - Staged Rollout Caps Display and Error Mapping', ()
   });
 
   it('maps CapExceeded contract error to clear specific message upon submission failure', async () => {
-    // When execute fails with CapExceeded message
-    executeMock.mockResolvedValueOnce(null);
-
-    // Render form with custom txError
-    vi.mock('../../hooks/useTransaction', () => ({
-      useTransaction: () => ({
-        execute: vi.fn().mockResolvedValue(null),
-        loading: false,
-        error: 'CapExceeded: amount is above launch limit',
-        signingModal: null,
-      }),
-    }));
+    executeMock.mockResolvedValueOnce({
+      ok: false,
+      error: 'CapExceeded: amount is above launch limit',
+      kind: 'contract',
+    });
 
     render(<SubmitInvoiceForm />);
 

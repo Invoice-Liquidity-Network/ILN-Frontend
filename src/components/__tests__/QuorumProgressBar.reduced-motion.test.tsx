@@ -20,9 +20,9 @@ function mockReducedMotion(matches: boolean) {
 }
 
 function getFill(): HTMLElement {
-  const bar = screen.getByTestId('quorum-progress-bar').querySelector(
-    'div[role="progressbar"] > div'
-  ) as HTMLElement;
+  const bar = screen
+    .getByTestId('quorum-progress-bar')
+    .querySelector('div[role="progressbar"] > div') as HTMLElement;
   return bar;
 }
 

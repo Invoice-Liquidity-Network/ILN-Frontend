@@ -20,10 +20,7 @@ function isNoOpFunction(node) {
       return true;
     }
     // () => undefined or () => null or () => void 0
-    if (
-      body.type === 'Identifier' &&
-      (body.name === 'undefined' || body.name === 'noop')
-    ) {
+    if (body.type === 'Identifier' && (body.name === 'undefined' || body.name === 'noop')) {
       return true;
     }
     if (body.type === 'Literal' && body.value === null) {

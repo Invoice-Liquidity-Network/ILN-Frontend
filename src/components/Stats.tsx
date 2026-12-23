@@ -78,7 +78,10 @@ export default function Stats() {
             {stats.map((stat) => (
               <div
                 key={stat.label}
-                data-testid={`stat-${stat.label.toLowerCase().replace(/\s+/g, '-')}`}
+                data-testid={`stat-${stat.label
+                  .toLowerCase()
+                  .replace(/[^a-z0-9]+/g, '-')
+                  .replace(/^-|-$/g, '')}`}
                 data-status={stat.unavailable ? 'unavailable' : 'verified'}
                 className="p-6 bg-surface-container-low rounded-lg md:col-span-1 min-h-[104px] flex flex-col justify-center transition-all duration-300"
               >

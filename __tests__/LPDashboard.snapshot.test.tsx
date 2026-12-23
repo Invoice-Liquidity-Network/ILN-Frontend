@@ -27,14 +27,21 @@ const getUsdcAllowance = vi.fn();
 
 // LPDashboard reads its rows through useInvoices (react-query), which the
 // global setup mocks to an empty list.
-vi.mock('@/hooks/useInvoices', () => ({
-  useInvoices: () => ({
-    data: allInvoiceFixtures,
-    isLoading: false,
-    dataUpdatedAt: 1_700_000_000_000,
-    refetch: vi.fn(),
-  }),
-  useFundInvoice: () => ({ mutate: vi.fn(), isPending: false }),
+vi.mock('@/hooks/queries', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/hooks/queries')>();
+  return {
+    ...actual,
+    useInvoices: () => ({
+      data: allInvoiceFixtures,
+      isLoading: false,
+      dataUpdatedAt: 1_700_000_000_000,
+      refetch: vi.fn(),
+    }),
+  };
+});
+
+vi.mock('@/hooks/usePayerScores', () => ({
+  usePayerScores: () => ({ scores: new Map(), risks: new Map(), loading: false }),
 }));
 
 vi.mock('@/context/WalletContext', () => ({
@@ -70,6 +77,7 @@ vi.mock('@/utils/soroban', async () => {
     buildApproveTokenTransaction: vi.fn(),
     fundInvoice: vi.fn(),
     submitSignedTransaction: vi.fn(),
+    getMinPayerReputation: vi.fn(async () => null),
   };
 });
 

@@ -1,9 +1,10 @@
 #!/usr/bin/env node
+/* eslint-disable no-console -- CLI script: stdout is its interface. */
 /**
  * Cumulative bundle-size measurement for issue #120.
  *
  * Replicates the measurement step of .github/workflows/bundle-size.yml exactly
- * (sum of .next/static/chunks/**/*.js + .next/static/css/**/*.css) so a local
+ * (sum of JS files under .next/static/chunks plus CSS under .next/static/css) so a local
  * run can be compared 1:1 with the CI "Bundle Size Report" against the 6.5 MB
  * budget documented in docs/bundle-size.md.
  *

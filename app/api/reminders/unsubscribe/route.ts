@@ -119,9 +119,10 @@ const SERVER_ERROR_PAGE = `<!DOCTYPE html>
 
 // ─── Shared param extraction ──────────────────────────────────────────────────
 
-function extractParams(
-  source: URLSearchParams | FormData
-): { address: string | null; token: string | null } {
+function extractParams(source: URLSearchParams | FormData): {
+  address: string | null;
+  token: string | null;
+} {
   if (source instanceof URLSearchParams) {
     return { address: source.get('address'), token: source.get('token') };
   }
@@ -143,7 +144,11 @@ function validateParams(address: string | null, token: string | null): address i
 
 export async function GET(req: NextRequest) {
   const clientKey = getClientKey(req);
-  const rateLimit = checkRateLimit(`unsubscribe:${clientKey}`, RATE_LIMIT_MAX, RATE_LIMIT_WINDOW_MS);
+  const rateLimit = checkRateLimit(
+    `unsubscribe:${clientKey}`,
+    RATE_LIMIT_MAX,
+    RATE_LIMIT_WINDOW_MS
+  );
   if (!rateLimit.allowed) {
     return htmlResponse(SERVER_ERROR_PAGE, 429, {
       'Retry-After': String(rateLimit.retryAfterSeconds),
@@ -167,7 +172,11 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   const clientKey = getClientKey(req);
-  const rateLimit = checkRateLimit(`unsubscribe:${clientKey}`, RATE_LIMIT_MAX, RATE_LIMIT_WINDOW_MS);
+  const rateLimit = checkRateLimit(
+    `unsubscribe:${clientKey}`,
+    RATE_LIMIT_MAX,
+    RATE_LIMIT_WINDOW_MS
+  );
   if (!rateLimit.allowed) {
     return htmlResponse(SERVER_ERROR_PAGE, 429, {
       'Retry-After': String(rateLimit.retryAfterSeconds),
@@ -207,9 +216,7 @@ export async function POST(req: NextRequest) {
     if (!data?.unsubscribe_token) {
       // No nonce stored → no valid token can exist for this address.
       // Log with a truncated address to avoid emitting full keys to raw logs.
-      console.warn(
-        `[reminders] unsubscribe: no nonce for address ${trimmedAddress.slice(0, 8)}…`
-      );
+      console.warn(`[reminders] unsubscribe: no nonce for address ${trimmedAddress.slice(0, 8)}…`);
       return htmlResponse(INVALID_LINK_PAGE, 400);
     }
 

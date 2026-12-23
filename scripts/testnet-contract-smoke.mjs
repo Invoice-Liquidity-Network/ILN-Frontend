@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* eslint-disable no-console -- CLI script: stdout is its interface. */
 import fs from 'node:fs';
 import StellarSdk from '@stellar/stellar-sdk';
 

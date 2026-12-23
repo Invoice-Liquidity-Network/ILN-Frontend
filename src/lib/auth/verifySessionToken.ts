@@ -29,7 +29,7 @@ function decodeSegment(segment: string): Buffer {
 
 export function verifySessionToken(
   authorization: string | null,
-  nowMs: number = Date.now(),
+  nowMs: number = Date.now()
 ): SessionAuthResult {
   if (!authorization) return { ok: false, code: 'missing_token' };
   const match = authorization.match(/^Bearer\s+(\S+)$/i);

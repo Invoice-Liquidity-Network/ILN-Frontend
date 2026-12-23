@@ -6,7 +6,10 @@ import { validateWalletConnectConfig } from './src/lib/security/walletConnectGua
 import { buildConnectSrc } from './src/lib/security/csp';
 
 // Reject incoherent mainnet deployments during `next build`.
-validateNetworkConfig(process.env, process.env.NODE_ENV === 'production');
+validateNetworkConfig(
+  process.env,
+  process.env.NODE_ENV === 'production' && process.env.E2E_ALLOW_API_MOCKING !== '1'
+);
 // Reject enabling WalletConnect while only the stripped connector stub exists (#1464).
 validateWalletConnectConfig(process.env, process.env.NODE_ENV === 'production');
 
@@ -24,6 +27,25 @@ const nextConfig: NextConfig & { allowedDevOrigins?: string[] } = {
         // applied to every page (including wallet signing flows) and API route.
         source: '/:path*',
         headers: [
+          {
+            key: 'Content-Security-Policy',
+            value: `
+              default-src 'self';
+              script-src 'self';
+              style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
+              font-src 'self' https://fonts.gstatic.com;
+              img-src 'self' data: https:;
+              media-src 'self';
+              connect-src ${buildConnectSrc(process.env, process.env.NODE_ENV === 'production')};
+              frame-ancestors 'none';
+              object-src 'none';
+              base-uri 'self';
+              form-action 'self';
+              upgrade-insecure-requests;
+            `
+              .replace(/\s+/g, ' ')
+              .trim(),
+          },
           {
             key: 'X-Content-Type-Options',
             value: 'nosniff',
@@ -53,22 +75,8 @@ const nextConfig: NextConfig & { allowedDevOrigins?: string[] } = {
         headers: [
           {
             key: 'Content-Security-Policy',
-            value: `
-              default-src 'self';
-              script-src 'self' 'unsafe-inline' 'unsafe-eval' *.vercel.app;
-              style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
-              font-src 'self' https://fonts.gstatic.com;
-              img-src 'self' data: https:;
-              media-src 'self';
-              connect-src ${buildConnectSrc(process.env, process.env.NODE_ENV === 'production')};
-              frame-ancestors 'none';
-              object-src 'none';
-              base-uri 'self';
-              form-action 'self';
-              upgrade-insecure-requests;
-            `
-              .replace(/\s+/g, ' ')
-              .trim(),
+            value:
+              "default-src 'none'; script-src 'none'; style-src 'none'; img-src 'none'; font-src 'none'; media-src 'none'; connect-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; upgrade-insecure-requests",
           },
           {
             key: 'X-Content-Type-Options',

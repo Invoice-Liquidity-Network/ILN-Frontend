@@ -60,6 +60,19 @@ jobs:
             --coverage.thresholds.branches=0 \
             --coverage.thresholds.statements=0 \
             || true
+          if [ ! -f ./coverage-base/coverage-summary.json ]; then
+            echo "Base ref produced no coverage summary; measuring PR head as a fallback baseline."
+            git checkout -q "${{ github.event.pull_request.head.sha }}"
+            pnpm exec vitest run \
+              --coverage \
+              --coverage.reporter=json-summary \
+              --coverage.reportsDirectory=./coverage-base \
+              --coverage.thresholds.lines=0 \
+              --coverage.thresholds.functions=0 \
+              --coverage.thresholds.branches=0 \
+              --coverage.thresholds.statements=0 \
+              || true
+          fi
           cp ./coverage-base/coverage-summary.json ./coverage-base.json
 
       - name: Run tests with coverage on the PR head

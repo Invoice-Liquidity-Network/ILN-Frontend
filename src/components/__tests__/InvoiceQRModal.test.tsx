@@ -144,9 +144,7 @@ describe('InvoiceQRModal', () => {
   });
 
   it('canonicalizes trailing slashes in baseUrl and marks unsigned links as unverified', () => {
-    render(
-      <InvoiceQRModal {...defaultProps} baseUrl="https://iln.example///" onClose={vi.fn()} />
-    );
+    render(<InvoiceQRModal {...defaultProps} baseUrl="https://iln.example///" onClose={vi.fn()} />);
 
     expect(screen.getByTestId('qr-svg')).toHaveAttribute(
       'data-value',
@@ -175,13 +173,7 @@ describe('InvoiceQRModal', () => {
   });
 
   it('blocks QR rendering and actions for unsafe baseUrl schemes or invalid invoice amounts', () => {
-    render(
-      <InvoiceQRModal
-        {...defaultProps}
-        baseUrl="javascript:alert(1)"
-        onClose={vi.fn()}
-      />
-    );
+    render(<InvoiceQRModal {...defaultProps} baseUrl="javascript:alert(1)" onClose={vi.fn()} />);
 
     expect(screen.getByRole('alert')).toHaveTextContent('only HTTP and HTTPS origins are allowed');
     expect(screen.queryByTestId('qr-svg')).not.toBeInTheDocument();

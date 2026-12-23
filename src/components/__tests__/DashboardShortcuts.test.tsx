@@ -50,26 +50,35 @@ const { INVOICES } = vi.hoisted(() => ({
 }));
 
 // LPDashboard reads its rows through useInvoices (react-query), not getAllInvoices.
-vi.mock('../../hooks/useInvoices', () => ({
+vi.mock('../../hooks/queries', () => ({
   useInvoices: vi.fn(),
   useFundInvoice: vi.fn(() => ({ mutate: vi.fn(), isPending: false })),
 }));
 
-import { useInvoices } from '@/hooks/useInvoices';
+import { useInvoices } from '@/hooks/queries';
 
 // Mock soroban utils
-vi.mock('../../utils/soroban', () => ({
-  getInsurancePoolInfo: vi.fn(async () => null),
-  isEnrolledInInsurance: vi.fn(async () => false),
-  getAllInvoices: vi.fn().mockResolvedValue(INVOICES),
-  getTokenAllowance: vi.fn().mockResolvedValue(0n),
-  getPayerScoresBatch: vi.fn().mockResolvedValue(new Map()),
-  fundInvoice: vi.fn(),
-  submitSignedTransaction: vi.fn(),
-  Invoice: {},
-}));
+vi.mock('../../utils/soroban', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../utils/soroban')>();
+  return {
+    ...actual,
+    getInsurancePoolInfo: vi.fn(async () => null),
+    isEnrolledInInsurance: vi.fn(async () => false),
+    getAllInvoices: vi.fn().mockResolvedValue(INVOICES),
+    getTokenAllowance: vi.fn().mockResolvedValue(0n),
+    getPayerScoresBatch: vi.fn().mockResolvedValue(new Map()),
+    getMinPayerReputation: vi.fn().mockResolvedValue(0n),
+    getInsurancePoolHealth: vi.fn().mockResolvedValue(null),
+    fundInvoice: vi.fn(),
+    submitSignedTransaction: vi.fn(),
+  };
+});
 
 // Mock hooks
+vi.mock('../../hooks/usePayerScores', () => ({
+  usePayerScores: vi.fn(() => ({ scores: new Map(), risks: new Map() })),
+}));
+
 vi.mock('../../hooks/useApprovedTokens', () => ({
   useApprovedTokens: vi.fn().mockReturnValue({
     tokens: [],

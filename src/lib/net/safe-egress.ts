@@ -19,7 +19,8 @@ export class UnsafeEgressError extends Error {}
 
 export function isPublicIPv4(ip: string): boolean {
   const parts = ip.split('.').map(Number);
-  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false;
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255))
+    return false;
   const [a, b, c] = parts;
   if (a === 0 || a === 10 || a === 127) return false;
   if (a === 100 && b >= 64 && b <= 127) return false; // CGNAT
@@ -69,8 +70,10 @@ export function parseWebhookUrl(raw: string): URL {
     throw new UnsafeEgressError('Invalid URL');
   }
   if (url.protocol !== 'https:') throw new UnsafeEgressError('Webhook URL must be https');
-  if (url.username || url.password) throw new UnsafeEgressError('Credentials are not allowed in webhook URLs');
-  if (url.port && url.port !== '443') throw new UnsafeEgressError('Only the default https port is allowed');
+  if (url.username || url.password)
+    throw new UnsafeEgressError('Credentials are not allowed in webhook URLs');
+  if (url.port && url.port !== '443')
+    throw new UnsafeEgressError('Only the default https port is allowed');
   return url;
 }
 
@@ -113,7 +116,7 @@ export interface WebhookDeliveryResult {
 export async function postWebhook(
   raw: string,
   body: unknown,
-  timeoutMs = 5000,
+  timeoutMs = 5000
 ): Promise<WebhookDeliveryResult> {
   let url: URL;
   try {
@@ -140,7 +143,7 @@ export async function postWebhook(
 export async function mapWithConcurrency<T, R>(
   items: readonly T[],
   limit: number,
-  fn: (item: T) => Promise<R>,
+  fn: (item: T) => Promise<R>
 ): Promise<R[]> {
   const results = new Array<R>(items.length);
   let next = 0;

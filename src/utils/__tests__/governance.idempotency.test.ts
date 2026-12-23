@@ -46,8 +46,6 @@ beforeEach(async () => {
   clearGovernanceIdempotencyCache();
   vi.clearAllMocks();
   establishGovernanceTestSession(SIGNER);
-  const { rpc } = await import('@stellar/stellar-sdk');
-  vi.spyOn(rpc.Server.prototype, 'simulateTransaction').mockRejectedValue(new Error('offline'));
 });
 
 import { PROPOSAL_CONTEXT, PROPOSER, stubProposalRpc } from './helpers/proposalRpc';
@@ -158,28 +156,32 @@ describe('governance idempotency and valid transaction hashes (#1146, #1148)', (
       expect(stub.sendTransaction).toHaveBeenCalledTimes(1);
     });
 
-    it('adjusts tally cleanly if voter switches choice', async () => {
-      await castVote(2, 'For', SIGNER, signTx);
+    it('records the switched choice without changing contract tallies locally', async () => {
+      const settling = createGovernanceRpcStub();
+      await castVote(2, 'For', SIGNER, passthroughSignTx(), governanceWriteOptions(settling));
       const forProposal = await fetchProposal(2);
       const votesFor = forProposal?.votesFor ?? 0;
       const votesAgainst = forProposal?.votesAgainst ?? 0;
 
-      const settling = createGovernanceRpcStub();
       const hash = await castVote(
-        4,
-        'For',
+        2,
+        'Against',
         SIGNER,
         passthroughSignTx(),
         governanceWriteOptions(settling)
       );
 
       expect(isValidTxHash(hash)).toBe(true);
-      expect(settling.sendTransaction).toHaveBeenCalledTimes(1);
+      expect(settling.sendTransaction).toHaveBeenCalledTimes(2);
+      const after = await fetchProposal(2);
+      expect(after?.userVote).toBe('Against');
+      expect(after?.votesFor).toBe(votesFor);
+      expect(after?.votesAgainst).toBe(votesAgainst);
     });
   });
 
   describe('executeProposal idempotency', () => {
-    it('returns the existing confirmation on a duplicate execution', async () => {
+    it('returns a valid 64-char hash and preserves confirmation on duplicate execution', async () => {
       const stub = createGovernanceRpcStub();
 
       const firstHash = await executeProposal(
@@ -188,12 +190,6 @@ describe('governance idempotency and valid transaction hashes (#1146, #1148)', (
         passthroughSignTx(),
         governanceWriteOptions(stub)
       );
-    });
-
-    it('returns a valid 64-char hash and preserves confirmation on duplicate execution', async () => {
-      const created = { proposalId: 1 };
-
-      const firstHash = await executeProposal(created.proposalId, SIGNER, signTx);
       expect(isValidTxHash(firstHash)).toBe(true);
 
       const secondHash = await executeProposal(
@@ -209,13 +205,8 @@ describe('governance idempotency and valid transaction hashes (#1146, #1148)', (
   });
 
   describe('vetoProposal idempotency', () => {
-    it('returns the existing confirmation on a duplicate identical veto', async () => {
-      const stub = createGovernanceRpcStub();
-    });
-
     it('returns a valid 64-char hash and returns existing confirmation on duplicate veto', async () => {
-      const created = { proposalId: 2 };
-
+      const stub = createGovernanceRpcStub();
       const reasonHash = '0xidempotent_reason_hash';
 
       const firstHash = await vetoProposal(
@@ -311,37 +302,38 @@ describe('governance idempotency and valid transaction hashes (#1146, #1148)', (
 
       expect(second.txHash).not.toBe(first.txHash);
       expect(stub.sendTransaction).toHaveBeenCalledTimes(2);
-      it('deduplicates rapid duplicate proposal submissions with identical payload', async () => {
-        const payload: CreateProposalPayload = {
-          formType: 'MaxDiscountRate',
-          title: 'Deduplicated discount proposal',
-          description: 'Testing deduplication of identical submissions',
-          newValueBps: 500,
-        };
-        establishGovernanceTestSession(PROPOSER);
-        const rpcStub = stubProposalRpc();
-        const proposalSignTx = vi.fn(passthroughSignTx);
-        const options = { context: PROPOSAL_CONTEXT };
+    });
 
-        try {
-          // Concurrent double-submit shares one in-flight transaction.
-          const [firstRes, concurrentRes] = await Promise.all([
-            createProposal(payload, PROPOSER, proposalSignTx, options),
-            createProposal(payload, PROPOSER, proposalSignTx, options),
-          ]);
-          expect(isValidTxHash(firstRes.txHash)).toBe(true);
-          expect(concurrentRes).toEqual(firstRes);
+    it('deduplicates rapid duplicate proposal submissions with identical payload', async () => {
+      const payload: CreateProposalPayload = {
+        formType: 'MaxDiscountRate',
+        title: 'Deduplicated discount proposal',
+        description: 'Testing deduplication of identical submissions',
+        newValueBps: 500,
+      };
+      establishGovernanceTestSession(PROPOSER);
+      const rpcStub = stubProposalRpc();
+      const proposalSignTx = vi.fn(passthroughSignTx);
+      const options = { context: PROPOSAL_CONTEXT };
 
-          // Immediate second submission
-          const secondRes = await createProposal(payload, PROPOSER, proposalSignTx, options);
-          expect(secondRes.proposalId).toBe(firstRes.proposalId);
-          expect(secondRes.txHash).toBe(firstRes.txHash);
-          expect(proposalSignTx).toHaveBeenCalledTimes(1);
-          expect(rpcStub.sendTransaction).toHaveBeenCalledTimes(1);
-        } finally {
-          rpcStub.restore();
-        }
-      });
+      try {
+        // Concurrent double-submit shares one in-flight transaction.
+        const [firstRes, concurrentRes] = await Promise.all([
+          createProposal(payload, PROPOSER, proposalSignTx, options),
+          createProposal(payload, PROPOSER, proposalSignTx, options),
+        ]);
+        expect(isValidTxHash(firstRes.txHash)).toBe(true);
+        expect(concurrentRes).toEqual(firstRes);
+
+        // Immediate second submission
+        const secondRes = await createProposal(payload, PROPOSER, proposalSignTx, options);
+        expect(secondRes.proposalId).toBe(firstRes.proposalId);
+        expect(secondRes.txHash).toBe(firstRes.txHash);
+        expect(proposalSignTx).toHaveBeenCalledTimes(1);
+        expect(rpcStub.sendTransaction).toHaveBeenCalledTimes(1);
+      } finally {
+        rpcStub.restore();
+      }
     });
   });
 });

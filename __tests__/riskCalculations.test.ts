@@ -138,7 +138,7 @@ describe('Risk Calculations', () => {
   });
 
   describe('generateRiskTrendData', () => {
-    it('generates trend data for specified days', () => {
+    it('returns no synthetic trend data when no verified history exists', () => {
       const risks = [
         {
           id: 1n,
@@ -158,23 +158,11 @@ describe('Risk Calculations', () => {
         },
       ];
 
-      const trendData = generateRiskTrendData(risks, 7);
-
-      expect(trendData).toHaveLength(7);
-      expect(trendData[0]).toHaveProperty('date');
-      expect(trendData[0]).toHaveProperty('averageRisk');
-      expect(trendData[0]).toHaveProperty('lowRiskCount');
-      expect(trendData[0]).toHaveProperty('highRiskCount');
+      expect(generateRiskTrendData(risks, 7)).toEqual([]);
     });
 
-    it('generates data with valid dates in ascending order', () => {
-      const risks = [];
-      const trendData = generateRiskTrendData(risks, 5);
-
-      const dates = trendData.map((d) => new Date(d.date).getTime());
-      for (let i = 1; i < dates.length; i++) {
-        expect(dates[i]).toBeGreaterThanOrEqual(dates[i - 1]);
-      }
+    it('returns an empty array for an empty portfolio', () => {
+      expect(generateRiskTrendData([], 5)).toEqual([]);
     });
   });
 });

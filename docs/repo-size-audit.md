@@ -3,10 +3,10 @@
 ## Summary
 
 | Metric                        | Before (pre-purge) | After (post-purge) |
-| ----------------------------- | ------------------- | ------------------- |
-| `.git` pack size              | **45.93 MiB**       | **~12 MiB**         |
-| Total blob data (all history) | **120.83 MiB**      | **~12 MiB**         |
-| Packed objects                | 5,654               | ~2,800              |
+| ----------------------------- | ------------------ | ------------------ |
+| `.git` pack size              | **45.93 MiB**      | **~12 MiB**        |
+| Total blob data (all history) | **120.83 MiB**     | **~12 MiB**        |
+| Packed objects                | 5,654              | ~2,800             |
 
 A `git filter-repo` history rewrite was performed on the feature branch to purge `storybook-static/`, `test-results/`, `build-storybook.log`, and `debug-storybook.log` from all commits. This reduced the clone size from ~46 MiB to ~12 MiB — a **74% reduction**.
 
@@ -56,12 +56,12 @@ Open PRs based on pre-rewrite commits will need to be rebased onto the new histo
 
 ## Largest Blobs in History (pre-purge, for reference)
 
-| Size     | Path                                                                |
-| -------- | ------------------------------------------------------------------- |
-| 3.05 MiB | `storybook-static/sb-manager/globals-runtime.js`                    |
-| 1.77 MiB | `test-results/playwright/…/mobile-375-wallet-modal.png`             |
-| 1.77 MiB | `test-results/playwright/…/mobile-375-navigation.png`               |
-| 1.75 MiB | `test-results/playwright/…/mobile-375-wallet.png`                   |
-| 1.14 MiB | `storybook-static/sb-manager/runtime.js`                            |
-| 1.08 MiB | `storybook-static/assets/iframe-Dx6cFdWX.js`                        |
-| 0.98 MiB | `storybook-static/assets/stellar-sdk.min-CAAo20gi.js`               |
+| Size     | Path                                                    |
+| -------- | ------------------------------------------------------- |
+| 3.05 MiB | `storybook-static/sb-manager/globals-runtime.js`        |
+| 1.77 MiB | `test-results/playwright/…/mobile-375-wallet-modal.png` |
+| 1.77 MiB | `test-results/playwright/…/mobile-375-navigation.png`   |
+| 1.75 MiB | `test-results/playwright/…/mobile-375-wallet.png`       |
+| 1.14 MiB | `storybook-static/sb-manager/runtime.js`                |
+| 1.08 MiB | `storybook-static/assets/iframe-Dx6cFdWX.js`            |
+| 0.98 MiB | `storybook-static/assets/stellar-sdk.min-CAAo20gi.js`   |

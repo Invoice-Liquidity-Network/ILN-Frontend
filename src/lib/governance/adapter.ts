@@ -1,9 +1,20 @@
-import { fetchProposal, fetchProposals, castVote, type Proposal, type VoteChoice } from '@/utils/governance';
+import {
+  fetchProposal,
+  fetchProposals,
+  castVote,
+  type Proposal,
+  type VoteChoice,
+} from '@/utils/governance';
 
 export interface GovernanceContractAdapter {
   list(): Promise<Proposal[]>;
   get(id: number): Promise<Proposal | null>;
-  vote(id: number, choice: VoteChoice, signer: string, sign: (xdr: string) => Promise<string>): Promise<string>;
+  vote(
+    id: number,
+    choice: VoteChoice,
+    signer: string,
+    sign: (xdr: string) => Promise<string>
+  ): Promise<string>;
 }
 
 export function createGovernanceContractAdapter(): GovernanceContractAdapter {
@@ -13,4 +24,3 @@ export function createGovernanceContractAdapter(): GovernanceContractAdapter {
     vote: (id, choice, signer, sign) => castVote(id, choice, signer, sign),
   };
 }
-

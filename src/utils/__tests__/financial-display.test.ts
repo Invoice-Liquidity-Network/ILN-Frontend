@@ -195,9 +195,9 @@ describe('financial display helpers', () => {
       expect(
         getFinancialCopy(FINANCIAL_COPY_KEYS.warnings.unavailable, 'es', echoingTranslator)
       ).toBe('No disponible');
-      expect(
-        getFinancialCopy(FINANCIAL_COPY_KEYS.statuses.defaulted, 'es', emptyTranslator)
-      ).toBe('En incumplimiento');
+      expect(getFinancialCopy(FINANCIAL_COPY_KEYS.statuses.defaulted, 'es', emptyTranslator)).toBe(
+        'En incumplimiento'
+      );
       expect(getFinancialStatusLabel('paid', 'en', echoingTranslator)).toBe('Paid');
     });
   });

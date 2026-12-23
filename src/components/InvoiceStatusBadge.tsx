@@ -29,6 +29,7 @@ const STATUS_SYNONYMS: Record<string, CanonicalInvoiceStatus> = {
   cancelled: 'Cancelled',
   canceled: 'Cancelled',
   disputed: 'Disputed',
+  indispute: 'Disputed',
   in_dispute: 'Disputed',
 };
 

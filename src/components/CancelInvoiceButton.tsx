@@ -81,12 +81,13 @@ export default function CancelInvoiceButton({
       }
 
       const { tx } = await cancelInvoice(walletAddress, invoice.id);
-      const txHash = await execute(tx, {
+      const result = await execute(tx, {
         expectedAction: 'cancel_invoice',
         title: 'Cancel invoice',
       });
 
-      if (!txHash) throw new Error('Transaction was not submitted.');
+      if (!result.ok) throw new Error(result.error);
+      const txHash = result.result;
 
       const cancelledInvoice = { ...invoice, status: 'Cancelled' };
       onCancelled?.(cancelledInvoice);

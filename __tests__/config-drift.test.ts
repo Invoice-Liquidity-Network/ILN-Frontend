@@ -193,7 +193,9 @@ describe('Configuration Drift Detection', () => {
       expect(report.success).toBe(false);
       const err = report.errors.find((e) => e.key === 'NEXT_PUBLIC_CONTRACT_VERSION');
       expect(err).toBeDefined();
-      expect(err?.message).toMatch(/Production contract version cannot start with 'testnet:'/);
+      expect(err?.message).toMatch(
+        /Production contract version cannot (match testnet version|start with 'testnet:')/
+      );
     });
 
     it('should fail if NEXT_PUBLIC_INDEXER_WS_URL uses localhost in production', () => {

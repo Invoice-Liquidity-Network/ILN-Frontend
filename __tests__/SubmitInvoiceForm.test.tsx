@@ -49,6 +49,7 @@ vi.mock('@/utils/soroban', () => ({
   submitSignedTransaction: vi.fn(),
   getNativeXlmBalance: vi.fn(async () => 0n),
   getTokenBalance: vi.fn(async () => 0n),
+  TransactionTimeoutError: class TransactionTimeoutError extends Error {},
 }));
 
 const VALID_ADDRESS = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
@@ -86,7 +87,7 @@ describe('SubmitInvoiceForm', () => {
   });
 
   it('updates the live yield preview as the user types', () => {
-    walletState.address = VALID_ADDRESS;
+    walletState.address = 'GDH4NPGHGUTWQV55OKVVZNVUZ6FG6BDFGVWKJODUJPQGJTMAAGCI3KI6';
     walletState.isConnected = true;
 
     render(<SubmitInvoiceForm />);
@@ -114,7 +115,7 @@ describe('SubmitInvoiceForm', () => {
   });
 
   it('submits an invoice and displays the returned invoice id', async () => {
-    walletState.address = VALID_ADDRESS;
+    walletState.address = 'GDH4NPGHGUTWQV55OKVVZNVUZ6FG6BDFGVWKJODUJPQGJTMAAGCI3KI6';
     walletState.isConnected = true;
 
     submitInvoiceTransaction.mockResolvedValue({
@@ -141,7 +142,7 @@ describe('SubmitInvoiceForm', () => {
         expect.objectContaining({
           freelancer: walletState.address,
           payer: VALID_ADDRESS,
-          amount: 1_500_000_000n, // 1500 at 6 input decimals
+          amount: 15_000_000_000n, // 1500 at 7 EURC input decimals
           discountRate: 250,
           token: 'token-eurc',
         })

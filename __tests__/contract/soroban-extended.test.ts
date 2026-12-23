@@ -251,14 +251,14 @@ describe('soroban – approveToken', () => {
 describe('soroban – appealDefault', () => {
   it('builds an appeal_default transaction', async () => {
     setupSuccess();
-    const tx = await appealDefault(ADDR, 1n, 'evidence_hash_123');
+    const tx = await appealDefault(ADDR, 1n, 'ab'.repeat(32));
     expect(tx).toBeDefined();
   });
   it('throws on simulation failure', async () => {
     setupSuccess();
     mockServer.simulateTransaction.mockResolvedValue({ error: 'fail' });
     (rpc.Api.isSimulationSuccess as any).mockReturnValue(false);
-    await expect(appealDefault(ADDR, 1n, 'hash')).rejects.toThrow('Simulation failed');
+    await expect(appealDefault(ADDR, 1n, 'ab'.repeat(32))).rejects.toThrow('Simulation failed');
   });
 });
 
@@ -344,7 +344,7 @@ describe('soroban – getReferralStats', () => {
 describe('soroban – submitInvoiceTransaction', () => {
   beforeEach(() => {
     setupSuccess(42n);
-    (rpc.Api as any).GetTransactionStatus = { SUCCESS: 'SUCCESS' };
+    (rpc.Api as any).GetTransactionStatus = { SUCCESS: 'SUCCESS', FAILED: 'FAILED' };
   });
   it('returns invoiceId and txHash on success', async () => {
     const r = await submitInvoiceTransaction({
@@ -449,7 +449,7 @@ describe('soroban – buildApproveUsdcTransaction', () => {
 describe('soroban – submitSignedTransaction', () => {
   beforeEach(() => {
     setupSuccess();
-    (rpc.Api as any).GetTransactionStatus = { SUCCESS: 'SUCCESS' };
+    (rpc.Api as any).GetTransactionStatus = { SUCCESS: 'SUCCESS', FAILED: 'FAILED' };
   });
   it('returns txHash on success', async () => {
     const r = await submitSignedTransaction({ tx: mockTx, signTx: async () => 'signedXDR' });
@@ -494,16 +494,14 @@ describe('soroban – getInsurancePoolInfo', () => {
     const info = await getInsurancePoolInfo();
     expect(info.enrolled_count).toBe(5);
   });
-  it('returns fallback on simulation failure', async () => {
+  it('throws when simulation fails instead of fabricating pool data', async () => {
     (rpc.Api.isSimulationSuccess as any).mockReturnValue(false);
     mockServer.simulateTransaction.mockResolvedValue({ error: 'fail' });
-    const info = await getInsurancePoolInfo();
-    expect(info.enrolled_count).toBe(12);
+    await expect(getInsurancePoolInfo()).rejects.toThrow('Insurance pool info is unavailable');
   });
-  it('returns fallback on exception', async () => {
+  it('throws on exception instead of fabricating pool data', async () => {
     mockServer.simulateTransaction.mockRejectedValue(new Error('network'));
-    const info = await getInsurancePoolInfo();
-    expect(info.enrolled_count).toBe(12);
+    await expect(getInsurancePoolInfo()).rejects.toThrow('network');
   });
 });
 
@@ -675,7 +673,7 @@ describe('soroban – getInvoiceCount additional', () => {
 describe('soroban – submitInvoicesBatch', () => {
   beforeEach(() => {
     setupSuccess(42n);
-    (rpc.Api as any).GetTransactionStatus = { SUCCESS: 'SUCCESS' };
+    (rpc.Api as any).GetTransactionStatus = { SUCCESS: 'SUCCESS', FAILED: 'FAILED' };
   });
 
   it('submits a single invoice batch successfully', async () => {
@@ -800,7 +798,7 @@ describe('soroban – getInvoice parseStatus branches', () => {
 describe('soroban – submitInvoiceTransaction sim error without error field', () => {
   beforeEach(() => {
     setupSuccess(42n);
-    (rpc.Api as any).GetTransactionStatus = { SUCCESS: 'SUCCESS' };
+    (rpc.Api as any).GetTransactionStatus = { SUCCESS: 'SUCCESS', FAILED: 'FAILED' };
   });
 
   it('uses fallback message when simulated has no error field', async () => {
@@ -1019,7 +1017,7 @@ describe('soroban – extractInvoiceIdFromTransaction branches', () => {
 
   beforeEach(() => {
     setupSuccess(42n);
-    (rpc.Api as any).GetTransactionStatus = { SUCCESS: 'SUCCESS' };
+    (rpc.Api as any).GetTransactionStatus = { SUCCESS: 'SUCCESS', FAILED: 'FAILED' };
   });
 
   it('extracts invoiceId when finalResult.returnValue is a real xdr.ScVal instance', async () => {
@@ -1080,7 +1078,7 @@ describe('soroban – extractInvoiceIdFromTransaction branches', () => {
 describe('soroban – submitInvoicesBatch rejection fallback message', () => {
   it('uses the default fallback error message when a batch promise itself rejects', async () => {
     setupSuccess(42n);
-    (rpc.Api as any).GetTransactionStatus = { SUCCESS: 'SUCCESS' };
+    (rpc.Api as any).GetTransactionStatus = { SUCCESS: 'SUCCESS', FAILED: 'FAILED' };
 
     // Force Promise.allSettled to report one rejected settlement, simulating
     // a scenario the per-invoice try/catch didn't anticipate (defensive
@@ -1186,7 +1184,7 @@ describe('soroban – getWalletRoles fallback loop', () => {
 describe('soroban – submitInvoicesBatch multi-batch delay', () => {
   it('waits between batches when there are more invoices than the batch size', async () => {
     setupSuccess(42n);
-    (rpc.Api as any).GetTransactionStatus = { SUCCESS: 'SUCCESS' };
+    (rpc.Api as any).GetTransactionStatus = { SUCCESS: 'SUCCESS', FAILED: 'FAILED' };
 
     vi.useFakeTimers();
     const invoices = Array.from({ length: 6 }, () => ({
@@ -1621,7 +1619,7 @@ describe('soroban – getReferralStats default fallbacks', () => {
 describe('soroban – submitInvoicesBatch non-Error throw', () => {
   it("uses 'Unknown error' when the caught value is not an Error instance", async () => {
     setupSuccess(42n);
-    (rpc.Api as any).GetTransactionStatus = { SUCCESS: 'SUCCESS' };
+    (rpc.Api as any).GetTransactionStatus = { SUCCESS: 'SUCCESS', FAILED: 'FAILED' };
 
     const { parseAmountToUnits } = await import('@/utils/invoiceSubmission');
     (parseAmountToUnits as any).mockImplementationOnce(() => {

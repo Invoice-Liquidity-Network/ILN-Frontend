@@ -25,9 +25,12 @@ import IndexerUnavailableNotice, {
   type IndexerNoticeStatus,
 } from '@/components/IndexerUnavailableNotice';
 import DataSourceCaption from '@/components/DataSourceCaption';
+import { IndexerFreshnessBadge, IndexerPartialNotice } from '@/components/indexer/IndexerStatus';
+import type { IndexerResponseMeta } from '@/lib/indexer/types';
 import {
   fetchDefaultAnalytics,
   classifyIndexerClientError,
+  indexerErrorDetail,
   isAbortError,
 } from '@/lib/indexer-client';
 
@@ -120,13 +123,20 @@ export default function DefaultRateChart() {
   const [loading, setLoading] = useState(true);
   const [unavailable, setUnavailable] = useState(false);
   const [errorStatus, setErrorStatus] = useState<IndexerNoticeStatus>('unavailable');
+  const [errorDetail, setErrorDetail] = useState<string | undefined>();
+  const [meta, setMeta] = useState<IndexerResponseMeta | null>(null);
   const [requestId, setRequestId] = useState(0);
 
   const fetchData = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
     setUnavailable(false);
+    setErrorDetail(undefined);
+    setMeta(null);
     try {
-      const withMA = await fetchDefaultAnalytics('12m', { signal });
+      const withMA = await fetchDefaultAnalytics('12m', {
+        signal,
+        onMeta: setMeta,
+      });
       setChartData(withMA);
     } catch (err) {
       if (isAbortError(err)) {
@@ -141,6 +151,7 @@ export default function DefaultRateChart() {
         setChartData(withMA);
       } else {
         const boundary = classifyIndexerClientError(err);
+        setErrorDetail(indexerErrorDetail(err));
         setErrorStatus(
           boundary === 'rate-limited' || boundary === 'unauthorized' || boundary === 'malformed'
             ? boundary
@@ -195,6 +206,12 @@ export default function DefaultRateChart() {
             Methodology: count-weighted defaulted / funded invoices over a trailing{' '}
             {DEFAULT_RATE_OBSERVATION_WINDOW_MONTHS}-month observation window (1-month MA).
           </p>
+          {meta ? (
+            <div className="mt-2 flex flex-col gap-1.5">
+              <IndexerFreshnessBadge freshness={meta.freshness} />
+              <IndexerPartialNotice dropped={meta.droppedRecords} />
+            </div>
+          ) : null}
         </div>
       </div>
 
@@ -266,6 +283,7 @@ export default function DefaultRateChart() {
             <IndexerUnavailableNotice
               dataSource="Default-rate history"
               status={errorStatus}
+              detail={errorDetail}
               onRetry={() => setRequestId((id) => id + 1)}
             />
           </div>

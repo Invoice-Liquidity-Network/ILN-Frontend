@@ -77,8 +77,7 @@ export function requireAdmin(
     authorized: false,
     status: 403,
     code: ADMIN_ACCESS_DENIED_CODE,
-    message:
-      'Admin access required. Connect the configured governance admin address.',
+    message: 'Admin access required. Connect the configured governance admin address.',
   };
 }
 
@@ -94,9 +93,7 @@ export function assertAdminAddress(
   adminAddress: string = GOVERNANCE_ADMIN_ADDRESS
 ): asserts address is string {
   if (!isAdminAddressFromValue(address, adminAddress)) {
-    throw new Error(
-      'Admin access required: connect the configured governance admin address.'
-    );
+    throw new Error('Admin access required: connect the configured governance admin address.');
   }
 }
 
@@ -106,8 +103,5 @@ export function assertAdminAddress(
  * can assert the authorization decision without depending on web runtimes.
  */
 export function adminForbiddenResponse(denial: AdminDenied): Response {
-  return Response.json(
-    { error: denial.code, message: denial.message },
-    { status: denial.status }
-  );
+  return Response.json({ error: denial.code, message: denial.message }, { status: denial.status });
 }

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* eslint-disable no-console -- CLI script: stdout is its interface. */
 
 /**
  * Accessibility Exception Monitor
@@ -8,20 +9,19 @@
  * Alerts on upcoming expirations
  */
 
-import fs from "fs";
-import path from "path";
+import fs from 'fs';
 
 interface A11yException {
   id: string;
   owner: string;
   violation: string;
-  severity: "minor" | "moderate" | "major" | "critical";
+  severity: 'minor' | 'moderate' | 'major' | 'critical';
   component: string;
   reason: string;
   userImpact: string;
   expiryDate: string;
   remediationPlan: string;
-  status: "active" | "resolved" | "deferred";
+  status: 'active' | 'resolved' | 'deferred';
   resolvedDate?: string;
   resolutionMethod?: string;
 }
@@ -30,8 +30,7 @@ interface ExceptionConfig {
   exceptions: A11yException[];
 }
 
-const EXCEPTION_FILE = ".lighthouseci/a11y-exceptions.json";
-const MAX_DURATION_DAYS = 90;
+const EXCEPTION_FILE = '.lighthouseci/a11y-exceptions.json';
 const WARNING_DAYS = 30;
 const ERROR_DAYS = 0;
 
@@ -39,7 +38,7 @@ function loadExceptions(): ExceptionConfig {
   if (!fs.existsSync(EXCEPTION_FILE)) {
     return { exceptions: [] };
   }
-  return JSON.parse(fs.readFileSync(EXCEPTION_FILE, "utf-8"));
+  return JSON.parse(fs.readFileSync(EXCEPTION_FILE, 'utf-8'));
 }
 
 function validateException(ex: A11yException): string[] {
@@ -57,7 +56,7 @@ function validateException(ex: A11yException): string[] {
     errors.push(`Missing violation rule for ${ex.id}`);
   }
 
-  if (!["minor", "moderate", "major", "critical"].includes(ex.severity)) {
+  if (!['minor', 'moderate', 'major', 'critical'].includes(ex.severity)) {
     errors.push(`Invalid severity for ${ex.id}: ${ex.severity}`);
   }
 
@@ -69,7 +68,7 @@ function validateException(ex: A11yException): string[] {
     errors.push(`Missing reason for ${ex.id}`);
   }
 
-  if (!ex.userImpact || ex.userImpact === "none") {
+  if (!ex.userImpact || ex.userImpact === 'none') {
     errors.push(`Missing or invalid user impact for ${ex.id}`);
   }
 
@@ -82,7 +81,7 @@ function validateException(ex: A11yException): string[] {
     }
   }
 
-  if (!ex.remediationPlan || ex.remediationPlan === "TBD") {
+  if (!ex.remediationPlan || ex.remediationPlan === 'TBD') {
     errors.push(`Missing or incomplete remediation plan for ${ex.id}`);
   }
 
@@ -98,7 +97,7 @@ function getDaysUntilExpiry(expiryDate: string): number {
 }
 
 function formatDate(date: Date): string {
-  return date.toISOString().split("T")[0];
+  return date.toISOString().split('T')[0];
 }
 
 function main() {
@@ -107,12 +106,12 @@ function main() {
   let hasErrors = false;
   let hasWarnings = false;
 
-  console.log("\n🔍 Accessibility Exception Report\n");
+  console.log('\n🔍 Accessibility Exception Report\n');
   console.log(`Generated: ${formatDate(today)}\n`);
 
-  const active = config.exceptions.filter((ex) => ex.status === "active");
-  const resolved = config.exceptions.filter((ex) => ex.status === "resolved");
-  const deferred = config.exceptions.filter((ex) => ex.status === "deferred");
+  const active = config.exceptions.filter((ex) => ex.status === 'active');
+  const resolved = config.exceptions.filter((ex) => ex.status === 'resolved');
+  const deferred = config.exceptions.filter((ex) => ex.status === 'deferred');
 
   console.log(`📊 Summary:`);
   console.log(`   Active: ${active.length}`);
@@ -188,15 +187,15 @@ function main() {
   // Severity breakdown
   console.log(`📋 By Severity (Active):\n`);
   const bySeverity = {
-    critical: active.filter((ex) => ex.severity === "critical").length,
-    major: active.filter((ex) => ex.severity === "major").length,
-    moderate: active.filter((ex) => ex.severity === "moderate").length,
-    minor: active.filter((ex) => ex.severity === "minor").length,
+    critical: active.filter((ex) => ex.severity === 'critical').length,
+    major: active.filter((ex) => ex.severity === 'major').length,
+    moderate: active.filter((ex) => ex.severity === 'moderate').length,
+    minor: active.filter((ex) => ex.severity === 'minor').length,
   };
 
   Object.entries(bySeverity).forEach(([sev, count]) => {
     if (count > 0) {
-      const icon = sev === "critical" ? "🔴" : sev === "major" ? "🟠" : "🟡";
+      const icon = sev === 'critical' ? '🔴' : sev === 'major' ? '🟠' : '🟡';
       console.log(`   ${icon} ${sev}: ${count}`);
     }
   });
@@ -205,17 +204,17 @@ function main() {
     console.log(`   ✓ No exceptions`);
   }
 
-  console.log("\n" + "=".repeat(60) + "\n");
+  console.log('\n' + '='.repeat(60) + '\n');
 
   // Exit codes
   if (hasErrors) {
-    console.log("❌ Errors found. CI should fail.\n");
+    console.log('❌ Errors found. CI should fail.\n');
     process.exit(1);
   } else if (hasWarnings) {
-    console.log("⚠️  Warnings found. Review expiring exceptions.\n");
+    console.log('⚠️  Warnings found. Review expiring exceptions.\n');
     process.exit(0);
   } else {
-    console.log("✅ All checks passed.\n");
+    console.log('✅ All checks passed.\n');
     process.exit(0);
   }
 }

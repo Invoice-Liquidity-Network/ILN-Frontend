@@ -317,14 +317,12 @@ export default function ProposalDetailPage() {
         }
       );
 
-      if (result) {
-        setExecutedTxHash(result);
+      if (result.ok) {
+        setExecutedTxHash(result.result);
         await load();
       }
     } catch (err) {
-      setExecutionError(
-        err instanceof Error ? err.message : 'Execution failed. Please try again.'
-      );
+      setExecutionError(err instanceof Error ? err.message : 'Execution failed. Please try again.');
     } finally {
       setIsExecuting(false);
     }
@@ -450,7 +448,7 @@ export default function ProposalDetailPage() {
       <div className="pt-28 pb-20 px-8">
         <div className="max-w-7xl mx-auto">
           {/* Breadcrumb */}
-          <nav className="mb-8">
+          <nav aria-label="Breadcrumb" className="mb-8">
             <Link
               href="/governance"
               className="inline-flex items-center gap-1.5 text-sm text-on-surface-variant hover:text-primary transition-colors"

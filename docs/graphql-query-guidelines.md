@@ -16,7 +16,6 @@ The frontend currently uses REST API endpoints, Soroban RPC, Horizon, Supabase, 
 
 Per the finalized roadmap decision, GraphQL adoption is active but strictly scoped to the single concrete integration target (**Marketplace Activity & Aggregate Analytics Feed**). Any additional GraphQL queries or endpoints outside of this scoped target require explicit architecture review, a versioned indexer schema, and staging performance validation.
 
-
 ## Indexer Query Complexity Limits
 
 The indexer implements query depth and complexity limiting for security hardening (Indexer Issue 84). When implementing GraphQL queries, stay well within these limits to prevent legitimate queries from being rejected.
@@ -307,7 +306,7 @@ If active adoption of GraphQL is decided for the protocol, the initial integrati
 
 ### 3. Seed Implementation Issue
 
-Actual implementation is explicitly out of scope for Issue #931. Implementation will be tracked under seed issue **#935** (*"Implement GraphQL Marketplace Activity Feed proof-of-concept"*).
+Actual implementation is explicitly out of scope for Issue #931. Implementation will be tracked under seed issue **#935** (_"Implement GraphQL Marketplace Activity Feed proof-of-concept"_).
 
 ## Cross-Reference
 
@@ -316,4 +315,3 @@ Actual implementation is explicitly out of scope for Issue #931. Implementation 
 - **Testing**: **tests**/graphql-query-complexity-compatibility.test.ts
 - **E2E Tests**: e2e/graphql-query-complexity-verification.spec.ts
 - **Indexer Limits**: Indexer repository Issue 84 for authoritative limit values
-

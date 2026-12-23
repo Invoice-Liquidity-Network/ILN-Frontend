@@ -27,7 +27,17 @@ const notifyTxSuccessMock = vi.fn();
 const recordSigningAttemptMock = vi.fn();
 
 vi.mock('@/context/WalletContext', () => ({ useWallet: vi.fn() }));
-vi.mock('@/utils/soroban', () => ({ submitSignedTransaction: vi.fn() }));
+vi.mock('@/utils/soroban', () => ({
+  submitSignedTransaction: vi.fn(),
+  TransactionTimeoutError: class TransactionTimeoutError extends Error {
+    hash?: string;
+    constructor(hash?: string) {
+      super('Transaction timed out');
+      this.name = 'TransactionTimeoutError';
+      this.hash = hash;
+    }
+  },
+}));
 vi.mock('@/context/ToastContext', () => ({
   useToast: () => ({ addToast: addToastMock, updateToast: updateToastMock }),
 }));

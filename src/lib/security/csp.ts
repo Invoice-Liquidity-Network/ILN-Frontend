@@ -40,6 +40,46 @@ export function sentryConnectSources(dsn = process.env.NEXT_PUBLIC_SENTRY_DSN): 
   return dsn && URL.canParse(dsn) ? [new URL(dsn).origin] : [];
 }
 
+/** Build the connect-src value for API routes from the active environment. */
+export function buildConnectSrc(
+  source: Record<string, string | undefined> = process.env,
+  production = false
+): string {
+  const base = [
+    "'self'",
+    'https://stellar.expert',
+    'https://horizon.stellar.org',
+    'https://horizon-testnet.stellar.org',
+    'https://rpc-futurenet.stellar.org',
+    'https://soroban-testnet.stellar.org',
+    'https://soroban-rpc.stellar.org',
+    'https://*.supabase.co',
+  ];
+  const configured = [
+    source.NEXT_PUBLIC_RPC_URLS,
+    source.NEXT_PUBLIC_RPC_URL,
+    source.NEXT_PUBLIC_INDEXER_WS_URL,
+    source.NEXT_PUBLIC_RUM_ENDPOINT,
+  ];
+  const origins = new Set<string>();
+  for (const raw of configured) {
+    for (const value of (raw ?? '').split(',')) {
+      const candidate = value.trim();
+      if (!candidate) continue;
+      try {
+        const url = new URL(candidate);
+        const allowedProtocols = ['http:', 'https:', 'ws:', 'wss:'];
+        if (!allowedProtocols.includes(url.protocol)) continue;
+        if (production && url.protocol !== 'https:' && url.protocol !== 'wss:') continue;
+        origins.add(url.origin);
+      } catch {
+        // Ignore malformed configured URLs; env validation reports them.
+      }
+    }
+  }
+  return [...new Set([...base, ...origins])].join(' ');
+}
+
 export function buildPageCsp(nonce: string, isDev: boolean): string {
   const scriptSrc = ["'self'", `'nonce-${nonce}'`, "'strict-dynamic'"];
   if (isDev) scriptSrc.push("'unsafe-eval'");

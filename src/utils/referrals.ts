@@ -141,7 +141,9 @@ export function applyReferralAttribution(
   }
 
   const record =
-    registry instanceof Map ? registry.get(normalizedCode) : registry[normalizedCode];
+    registry instanceof Map
+      ? registry.get(normalizedCode)
+      : (registry as Record<string, ReferralCodeRecord | undefined>)[normalizedCode];
   if (
     !record ||
     normalizeReferralCode(record.code) !== normalizedCode ||
@@ -199,7 +201,8 @@ export function applyReferralAttribution(
     processedEventIds: [...ledger.processedEventIds, eventId],
     rewardsByReferrer: {
       ...ledger.rewardsByReferrer,
-      [normalizedReferrer]: (ledger.rewardsByReferrer[normalizedReferrer] ?? 0) + event.rewardAmount,
+      [normalizedReferrer]:
+        (ledger.rewardsByReferrer[normalizedReferrer] ?? 0) + event.rewardAmount,
     },
   };
 

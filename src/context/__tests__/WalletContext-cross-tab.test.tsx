@@ -99,7 +99,6 @@ function publishRemoteSession(
       new StorageEvent('storage', {
         key: WALLET_SESSION_STORAGE_KEY,
         newValue: raw,
-        storageArea: window.localStorage,
       })
     );
   });
@@ -186,9 +185,7 @@ describe('WalletContext cross-tab reconciliation (#1294)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'signTx' }));
 
     await waitFor(() =>
-      expect(screen.getByTestId('signResult').textContent).toContain(
-        'session changed in another tab'
-      )
+      expect(screen.getByTestId('signResult').textContent).toMatch(/Wallet session changed/i)
     );
     expect(mockedSignTransaction).not.toHaveBeenCalled();
   });

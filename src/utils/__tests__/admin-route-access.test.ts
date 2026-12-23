@@ -32,6 +32,7 @@ const fetchProposalsMock = vi.fn();
 const executeProposalMock = vi.fn();
 vi.mock('@/utils/governance', () => ({
   fetchProposals: (...args: unknown[]) => fetchProposalsMock(...args),
+  fetchProposal: vi.fn(async () => null),
   fetchSignerRotations: vi.fn(async () => []),
   fetchParameterUpdates: vi.fn(async () => []),
   executeProposal: (...args: unknown[]) => executeProposalMock(...args),
@@ -117,9 +118,9 @@ describe('admin mutation guards', () => {
   });
 
   it('executeReadyProposals still executes for the admin caller', async () => {
-    executeProposalMock.mockResolvedValue({ id: 1, txHash: 'tx-1' });
+    executeProposalMock.mockResolvedValue('tx-1');
     const proposals = [{ id: 1, status: 'Passed' }] as never[];
     const results = await executeReadyProposals(proposals, GOVERNANCE_ADMIN_ADDRESS, vi.fn());
-    expect(results).toEqual([{ id: 1, txHash: 'tx-1' }]);
+    expect(results).toEqual([{ status: 'executed', proposalId: 1, txHash: 'tx-1' }]);
   });
 });

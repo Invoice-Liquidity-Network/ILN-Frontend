@@ -9,10 +9,7 @@ import {
   WALLET_ADDRESS_STORAGE_KEY,
   WALLET_SESSION_STORAGE_KEY,
 } from '../walletStorage';
-import {
-  getPendingTransactions,
-  recordPendingTransaction,
-} from '../../lib/pending-transactions';
+import { getPendingTransactions, recordPendingTransaction } from '../../lib/pending-transactions';
 
 class InMemoryStorage implements Storage {
   private map = new Map<string, string>();

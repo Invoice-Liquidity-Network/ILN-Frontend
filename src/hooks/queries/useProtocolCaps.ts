@@ -50,11 +50,7 @@ export function useProtocolCaps(options: UseProtocolCapsOptions | string = {}) {
 
   const { tokenId, tokenSymbol = 'USDC', tokenDecimals = 7 } = normalizedOptions;
 
-  return useQuery<
-    { maxInvoiceAmount: bigint; tokenVolumeCap: bigint },
-    Error,
-    ProtocolCaps
-  >({
+  return useQuery<{ maxInvoiceAmount: bigint; tokenVolumeCap: bigint }, Error, ProtocolCaps>({
     queryKey: capKeys.summary(tokenId),
     queryFn: () => fetchProtocolCaps(tokenId),
     ...createQueryConfig({

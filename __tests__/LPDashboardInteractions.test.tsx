@@ -124,9 +124,13 @@ vi.mock('@/hooks/useApprovedTokens', () => ({
   }),
 }));
 
-vi.mock('@/hooks/useInvoices', () => ({
-  useInvoices: () => invoicesState,
-}));
+vi.mock('@/hooks/queries', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/hooks/queries')>();
+  return {
+    ...actual,
+    useInvoices: () => invoicesState,
+  };
+});
 
 vi.mock('@/hooks/useInvoiceFilters', () => ({
   useInvoiceFilters: () => ({
@@ -204,6 +208,8 @@ vi.mock('@/utils/soroban', () => ({
   claimInsurance: (...args: unknown[]) => claimInsuranceMock(...args),
   submitSignedTransaction: (...args: unknown[]) => submitSignedTransactionMock(...args),
   getTokenAllowance: (...args: unknown[]) => getTokenAllowanceMock(...args),
+  getAllInvoices: vi.fn(async () => []),
+  getInsurancePoolHealth: vi.fn(async () => null),
 }));
 
 vi.mock('@/components/InvoiceFilterBar', () => ({

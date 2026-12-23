@@ -67,7 +67,7 @@ function buildInvokeContractFunctionXdr(
 
 describe('decodeTransactionXdr', () => {
   it('decodes a fund_invoice transaction', () => {
-    const funder = 'GBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB';
+    const funder = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
     const invoiceId = 42n;
     const amount = 10000000n;
 
@@ -120,7 +120,7 @@ describe('decodeTransactionXdr', () => {
   it('decodes a cast_vote transaction (governance)', () => {
     const voter = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
     const proposalId = 100n;
-    const vote = 1n;
+    const vote = 1;
 
     const GOVERNANCE_CONTRACT = 'CD3TE3IAHM737P236XZL2OYU275ZKD6MN7YH7PYYAXYIGEH55OPEWYJC';
 

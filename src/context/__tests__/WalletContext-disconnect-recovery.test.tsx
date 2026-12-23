@@ -9,10 +9,7 @@ import {
   signTransaction,
 } from '@stellar/freighter-api';
 import { WalletProvider, useWallet } from '../WalletContext';
-import {
-  addPendingTransaction,
-  getPendingTransactions,
-} from '@/lib/pending-transactions';
+import { recordPendingTransaction, getPendingTransactions } from '@/lib/pending-transactions';
 
 const ADDRESS = 'GCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC6';
 
@@ -99,7 +96,7 @@ beforeEach(() => {
 
 describe('WalletContext disconnect mid-submission recovery (#1292)', () => {
   it('preserves pending unknown-outcome transactions on disconnect and warns against re-submission', async () => {
-    addPendingTransaction({
+    recordPendingTransaction({
       hash: 'tx-unknown-1',
       operationKey: 'fund_invoice:42',
       address: ADDRESS,
@@ -163,8 +160,6 @@ describe('WalletContext disconnect mid-submission recovery (#1292)', () => {
       resolveSign({ signedTxXdr: 'SIGNED_XDR' });
     });
 
-    await waitFor(() =>
-      expect(screen.getByTestId('signResult').textContent).toContain('ERROR:')
-    );
+    await waitFor(() => expect(screen.getByTestId('signResult').textContent).toContain('ERROR:'));
   });
 });

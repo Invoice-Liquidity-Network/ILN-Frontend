@@ -48,9 +48,7 @@ export function isValidAccountId(value: string): boolean {
 }
 
 function isSafeDomain(domain: string): boolean {
-  return /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/i.test(
-    domain
-  );
+  return /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/i.test(domain);
 }
 
 async function safeFetch(url: string, accept: string): Promise<Response> {
@@ -125,8 +123,7 @@ export async function resolveNameToAccount(name: string): Promise<string> {
         const payload = (await lookupFederationServer(server, 'name', trimmed)) as {
           account_id?: unknown;
         } | null;
-        const accountId =
-          typeof payload?.account_id === 'string' ? payload.account_id.trim() : '';
+        const accountId = typeof payload?.account_id === 'string' ? payload.account_id.trim() : '';
         if (!isValidAccountId(accountId)) {
           return { ok: false, error: 'Invalid response from federation server' };
         }

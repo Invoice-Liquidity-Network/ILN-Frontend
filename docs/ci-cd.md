@@ -148,12 +148,14 @@ Note: E2E tests (`End-to-End Tests / e2e`) are **not required** for `develop` br
 To mitigate financial risks associated with instant 100% production deployments, ILN Frontend uses a staged release architecture:
 
 ### 1. Staging Deployment Workflow (`deploy-staging.yml`)
+
 - **Trigger**: Automatic on merge to `develop` or manual `workflow_dispatch`.
 - **Target**: Staging preview environment (`staging.iln.finance`).
 - **Configuration**: Mainnet read-only Soroban RPC and smart contracts.
 - **Verification**: Automatically runs `pnpm run test:mainnet-smoke` and configuration drift checks against the preview deployment.
 
 ### 2. Production Promotion Gate (`production-promotion-gate.yml`)
+
 - **Trigger**: Manual `workflow_dispatch` with required confirmation (`PROCEED`).
 - **Target**: Live Production (`app.iln.finance`).
 - **Environment Protection**: Bound to GitHub Environment `production` (requiring designated reviewer approvals).
@@ -362,11 +364,13 @@ This section documents the environment variables that each workflow sets or impl
 
 The following secrets are configured in the Vercel Production environment:
 
-#### Client-Side Secrets (NEXT_PUBLIC_*)
+#### Client-Side Secrets (NEXT*PUBLIC*\*)
+
 - `NEXT_PUBLIC_SUPABASE_URL` - Supabase project URL
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY` - Supabase anonymous key (public-safe, scoped to client operations)
 
 #### Server-Side Secrets
+
 - `SUPABASE_SERVICE_ROLE_KEY` - Supabase service role key (full admin access to Supabase)
 - `RESEND_API_KEY` - Resend API key for email notifications
 - `CRON_SECRET` - Secret for securing cron job endpoints
@@ -375,6 +379,7 @@ The following secrets are configured in the Vercel Production environment:
 - `GITHUB_REPO` - GitHub repository name
 
 #### Network and Contract Configuration (Environment-Specific)
+
 - `NEXT_PUBLIC_STELLAR_NETWORK` - Network identifier (testnet/public)
 - `NEXT_PUBLIC_RPC_URL` - Soroban RPC endpoint
 - `NEXT_PUBLIC_CONTRACT_ID` - Mainnet invoice factoring contract ID
@@ -388,6 +393,7 @@ The following secrets are configured in the Vercel Production environment:
 ### Access Audit
 
 #### Vercel Team Access
+
 - **Current status**: Audit required - verify who has admin/deploy access to the Vercel project
 - **Recommended access model**:
   - Admin access: Core maintainers only (2-3 individuals)
@@ -395,6 +401,7 @@ The following secrets are configured in the Vercel Production environment:
   - Read-only access: All other contributors
 
 #### Environment Variable Protection
+
 - **Production environment**: All secrets should be protected with Vercel's environment variable protection
 - **Preview/Development environments**: Must NOT have access to production secrets
   - Preview deployments should use testnet-shaped values only
@@ -406,25 +413,27 @@ The following secrets are configured in the Vercel Production environment:
 
 #### Rotation Cadence
 
-| Secret Type | Rotation Frequency | Rotation Procedure |
-|-------------|-------------------|-------------------|
-| **Supabase Service Role Key** | Quarterly (every 90 days) | Regenerate in Supabase dashboard → Update in Vercel Production → Redeploy |
-| **Supabase Anon Key** | Annually or if compromised | Regenerate in Supabase dashboard → Update in Vercel Production → Redeploy |
-| **RESEND_API_KEY** | Annually or if compromised | Regenerate in Resend dashboard → Update in Vercel Production → Redeploy |
-| **CRON_SECRET** | Annually or if compromised | Generate new random string → Update in Vercel Production → Redeploy |
-| **GitHub Token** | When GitHub account security changes | Revoke old token → Generate new token → Update in Vercel Production → Redeploy |
+| Secret Type                   | Rotation Frequency                   | Rotation Procedure                                                             |
+| ----------------------------- | ------------------------------------ | ------------------------------------------------------------------------------ |
+| **Supabase Service Role Key** | Quarterly (every 90 days)            | Regenerate in Supabase dashboard → Update in Vercel Production → Redeploy      |
+| **Supabase Anon Key**         | Annually or if compromised           | Regenerate in Supabase dashboard → Update in Vercel Production → Redeploy      |
+| **RESEND_API_KEY**            | Annually or if compromised           | Regenerate in Resend dashboard → Update in Vercel Production → Redeploy        |
+| **CRON_SECRET**               | Annually or if compromised           | Generate new random string → Update in Vercel Production → Redeploy            |
+| **GitHub Token**              | When GitHub account security changes | Revoke old token → Generate new token → Update in Vercel Production → Redeploy |
 
 #### Rotation Procedure Template
 
 For each secret rotation:
 
 1. **Pre-rotation checklist**
+
    - [ ] Schedule rotation during low-traffic window
    - [ ] Notify team of upcoming rotation
    - [ ] Confirm current deployment is stable
    - [ ] Have rollback plan ready (previous secret value)
 
 2. **Rotation steps**
+
    - [ ] Generate new secret value in the provider's dashboard
    - [ ] Update the secret in Vercel Production environment
    - [ ] Trigger a production deployment: `vercel --prod`
@@ -432,6 +441,7 @@ For each secret rotation:
    - [ ] Run smoke tests against production
 
 3. **Post-rotation verification**
+
    - [ ] Confirm all API calls succeed with new secret
    - [ ] Verify cron jobs execute successfully
    - [ ] Check logs for authentication errors
@@ -468,24 +478,26 @@ vercel env ls
 
 Preview deployments should use these defaults (set in Vercel Project Settings → Environment Variables):
 
-| Variable | Preview Value | Production Value |
-|----------|---------------|------------------|
-| `NEXT_PUBLIC_STELLAR_NETWORK` | `testnet` | `public` |
-| `NEXT_PUBLIC_RPC_URL` | Testnet RPC | Mainnet RPC |
-| `NEXT_PUBLIC_CONTRACT_ID` | Testnet contract ID | Mainnet contract ID |
-| `SUPABASE_SERVICE_ROLE_KEY` | Not set (or testnet-only) | Production key |
-| `RESEND_API_KEY` | Not set (or test sandbox) | Production key |
+| Variable                      | Preview Value             | Production Value    |
+| ----------------------------- | ------------------------- | ------------------- |
+| `NEXT_PUBLIC_STELLAR_NETWORK` | `testnet`                 | `public`            |
+| `NEXT_PUBLIC_RPC_URL`         | Testnet RPC               | Mainnet RPC         |
+| `NEXT_PUBLIC_CONTRACT_ID`     | Testnet contract ID       | Mainnet contract ID |
+| `SUPABASE_SERVICE_ROLE_KEY`   | Not set (or testnet-only) | Production key      |
+| `RESEND_API_KEY`              | Not set (or test sandbox) | Production key      |
 
 ### Emergency Secret Revocation
 
 If a secret is suspected to be compromised:
 
 1. **Immediate action**
+
    - Revoke the compromised secret in the provider's dashboard
    - Rotate the secret immediately using the rotation procedure above
    - If the secret was used for authentication, invalidate all active sessions
 
 2. **Incident response**
+
    - Follow the incident response procedure in [docs/incident-response.md](incident-response.md)
    - Determine the blast radius (what could an attacker access with this secret?)
    - Audit logs for suspicious activity during the compromise window
