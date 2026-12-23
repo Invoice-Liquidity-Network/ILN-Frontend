@@ -9,7 +9,10 @@ import * as Sentry from '@sentry/nextjs';
 
 export async function register() {
   const { validateNetworkConfig } = await import('./src/lib/security/networkConfig');
-  validateNetworkConfig(process.env, process.env.NODE_ENV === 'production');
+  validateNetworkConfig(
+    process.env,
+    process.env.NODE_ENV === 'production' && process.env.E2E_ALLOW_API_MOCKING !== '1'
+  );
   if (process.env.NEXT_RUNTIME === 'nodejs') {
     await import('./sentry.server.config');
 

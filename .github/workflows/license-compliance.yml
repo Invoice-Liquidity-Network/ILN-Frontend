@@ -48,8 +48,8 @@ jobs:
       - name: Run license compliance check
         id: license_check
         run: |
-          echo "### License Compliance Report" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### License Compliance Report" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
 
           # Generate the full license list for the summary
           pnpm dlx license-checker@25.0.1 \
@@ -78,9 +78,9 @@ jobs:
             echo "**Allowed licenses:** MIT, ISC, BSD-2/3/4-Clause, Apache-2.0, CC0-1.0, CC-BY-3.0/4.0, Unlicense, 0BSD"
             echo ""
             echo "> See \`CONTRIBUTING.md § License Compliance Policy\` for the rationale."
-          } >> $GITHUB_STEP_SUMMARY
+          } >> "$GITHUB_STEP_SUMMARY"
 
-          exit $EXIT_CODE
+          exit "$EXIT_CODE"
 
       - name: Upload license report artifact
         if: always()

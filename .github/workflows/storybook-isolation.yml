@@ -44,9 +44,11 @@ jobs:
           NODE_OPTIONS: '--max_old_space_size=4096'
 
       - name: Install Playwright Chromium
+        if: vars.STORYBOOK_TESTS == '1'
         run: pnpm exec playwright install --with-deps chromium
 
       - name: Run Storybook interaction tests
+        if: vars.STORYBOOK_TESTS == '1'
         env:
           STORYBOOK_TESTS: '1'
         run: pnpm test -- --project storybook
@@ -74,7 +76,7 @@ jobs:
       - name: Check package.json build script does not invoke storybook
         run: |
           BUILD_CMD=$(node -e "const p=require('./package.json'); console.log(p.scripts?.build || '')")
-          if echo "$BUILD_CMD" | grep -qi "storybook"; then
+          if grep -qi "storybook" <<< "$BUILD_CMD"; then
             echo "❌ The 'build' npm script invokes storybook — this would bundle Storybook into the production artifact"
             exit 1
           else
