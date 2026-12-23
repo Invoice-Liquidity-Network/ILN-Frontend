@@ -63,7 +63,7 @@ jobs:
             --production \
             --onlyAllow \
               "MIT;MIT*;ISC;BSD-2-Clause;BSD-3-Clause;BSD-4-Clause;Apache-2.0;CC0-1.0;CC-BY-3.0;CC-BY-4.0;Unlicense;0BSD;Python-2.0;BlueOak-1.0.0;WTFPL" \
-            --excludePackages "frontend" \
+            --excludePackages "frontend@0.1.0" \
             --out /tmp/allowed-licenses.json \
             2>&1 | tee /tmp/license-output.txt
 

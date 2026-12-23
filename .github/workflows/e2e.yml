@@ -2,9 +2,9 @@ name: E2E
 
 on:
   push:
-    branches: ['**']
+    branches: [main, develop, dev]
   pull_request:
-    branches: ['**']
+    branches: [main, develop, dev]
 
 jobs:
   playwright:
