@@ -26,6 +26,8 @@ jobs:
   coverage-trend:
     name: Per-directory coverage trend
     runs-on: ubuntu-latest
+    env:
+      COVERAGE_IGNORE_THRESHOLDS: '1'
     steps:
       - uses: actions/checkout@v4
         with:

@@ -37,5 +37,6 @@
   },
   "timeoutMS": 30000,
   "concurrency": 4,
-  "plugins": ["@stryker-mutator/vitest-runner"]
+  "plugins": ["@stryker-mutator/vitest-runner"],
+  "dryRunTimeoutMinutes": 20
 }

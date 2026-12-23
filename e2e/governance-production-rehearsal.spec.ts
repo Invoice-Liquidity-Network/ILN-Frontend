@@ -46,6 +46,11 @@ test.describe('Governance journey rehearsal (production build)', () => {
   test.slow();
 
   test('read: proposals list renders for a disconnected visitor', async ({ page }) => {
+    // Without a deployed governance contract the read fails closed with an
+    // explicit alert instead of fabricating mock proposals.
+    await page.route('**/soroban-testnet.stellar.org/**', (route) =>
+      route.fulfill({ status: 503, body: 'simulated RPC outage' })
+    );
     await page.goto('/governance', { waitUntil: 'domcontentloaded' });
     await waitForHydration(page);
 
@@ -54,10 +59,12 @@ test.describe('Governance journey rehearsal (production build)', () => {
       timeout: 15000,
     });
 
-    // Either real proposal cards or the documented empty state, never a crash.
+    // Either real proposal cards, the empty state, or the honest unavailable
+    // alert — never a crash or an endless loading skeleton.
     const anyCard = page.locator('.proposal-card').first();
     const emptyState = page.locator('.proposal-empty').first();
-    await expect(anyCard.or(emptyState)).toBeVisible({ timeout: 15000 });
+    const unavailable = page.getByRole('alert').filter({ hasText: /unavailable/i });
+    await expect(anyCard.or(emptyState).or(unavailable)).toBeVisible({ timeout: 30000 });
   });
 
   test('wallet-gated write: disconnected visitor sees a connect prompt, not the create action', async ({
@@ -116,6 +123,7 @@ test.describe('Governance journey rehearsal (production build)', () => {
     await expect(page.locator('main')).toBeVisible({ timeout: 20000 });
     const anyCard = page.locator('.proposal-card').first();
     const emptyState = page.locator('.proposal-empty').first();
-    await expect(anyCard.or(emptyState)).toBeVisible({ timeout: 20000 });
+    const unavailable = page.getByRole('alert').filter({ hasText: /unavailable/i });
+    await expect(anyCard.or(emptyState).or(unavailable)).toBeVisible({ timeout: 20000 });
   });
 });

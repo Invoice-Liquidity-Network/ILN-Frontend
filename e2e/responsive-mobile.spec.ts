@@ -109,7 +109,7 @@ async function dismissMainnetBanner(page: Page) {
 }
 
 async function openWalletModal(page: Page): Promise<Locator> {
-  await page.goto('/', { waitUntil: 'networkidle' });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
   await waitForHydration(page);
   await dismissMainnetBanner(page);
   await page
@@ -235,7 +235,7 @@ async function installFreighterNetworkBridge(page: Page, address: string) {
 test.describe('mobile responsive layout', () => {
   test.slow(); // Increases timeout for all tests in this describe
   test('navigation menu collapses and expands', async ({ page }, testInfo) => {
-    await page.goto('/', { waitUntil: 'networkidle' });
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
     await waitForHydration(page);
     await dismissMainnetBanner(page);
     await page
@@ -317,7 +317,7 @@ test.describe('mobile responsive layout', () => {
         localStorage.setItem('iln_wallet_provider', 'walletconnect');
         localStorage.removeItem('iln_walletconnect_session');
       });
-      await page.goto('/', { waitUntil: 'networkidle' });
+      await page.goto('/', { waitUntil: 'domcontentloaded' });
       await waitForHydration(page);
       await dismissMainnetBanner(page);
       await page

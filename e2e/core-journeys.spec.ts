@@ -153,7 +153,7 @@ test.describe('Core user journeys', () => {
   test.slow();
   test.describe('Wallet connection', () => {
     test('user can connect wallet from navigation', async ({ page, isMobile }) => {
-      await page.goto('/', { waitUntil: 'networkidle' });
+      await page.goto('/', { waitUntil: 'domcontentloaded' });
       await waitForHydration(page);
       if (isMobile) {
         const menuButton = page.getByLabel(/navigation menu/i).first();
@@ -175,7 +175,7 @@ test.describe('Core user journeys', () => {
     });
 
     test('wallet connection button is visible on homepage', async ({ page, isMobile }) => {
-      await page.goto('/', { waitUntil: 'networkidle' });
+      await page.goto('/', { waitUntil: 'domcontentloaded' });
       await waitForHydration(page);
       if (isMobile) {
         const menuButton = page.getByLabel(/navigation menu/i).first();
@@ -334,7 +334,7 @@ test.describe('Core user journeys', () => {
 
   test.describe('Navigation', () => {
     test('header navigation is accessible from all pages', async ({ page }) => {
-      await page.goto('/', { waitUntil: 'networkidle' });
+      await page.goto('/', { waitUntil: 'domcontentloaded' });
       await waitForHydration(page);
       const homeLink = page.getByRole('link', { name: /home|ILN/i }).first();
       const marketplaceLink = page.getByRole('link', { name: /marketplace|freelancer/i }).first();
@@ -346,7 +346,7 @@ test.describe('Core user journeys', () => {
 
     test('mobile navigation menu toggles', async ({ page }) => {
       await page.setViewportSize({ width: 375, height: 667 });
-      await page.goto('/', { waitUntil: 'networkidle' });
+      await page.goto('/', { waitUntil: 'domcontentloaded' });
       await waitForHydration(page);
       const menuButton = page.getByLabel(/menu|navigation/i).first();
       if (await menuButton.isVisible()) {
@@ -387,7 +387,7 @@ test.describe('Core user journeys', () => {
       isMobile,
     }) => {
       test.slow();
-      await page.goto('/', { waitUntil: 'networkidle' });
+      await page.goto('/', { waitUntil: 'domcontentloaded' });
       await waitForHydration(page);
 
       // Connect wallet first (funding is wallet-gated).
@@ -675,7 +675,9 @@ test.describe('Core user journeys', () => {
       await seedWalletConnectSession(page, A11Y_LP);
       await page.goto('/submit', { waitUntil: 'domcontentloaded' });
       await waitForHydration(page);
-      await expect(page.getByRole('button', { name: /disconnect/i })).toBeVisible({
+      // A connected wallet shows the network/address pill in the navbar;
+      // disconnect lives inside its dropdown menu.
+      await expect(page.getByRole('button', { name: /TESTNET/i }).first()).toBeVisible({
         timeout: 15000,
       });
 

@@ -20,7 +20,7 @@ const AMOUNT = 1_234_560_000n; // 1,234.56 USDC
 const invoice = (status: 'Pending' | 'Funded') => ({ id: INVOICE_ID, status, amount: AMOUNT });
 
 async function openInvoice(page: Page) {
-  await page.goto(`/i/${INVOICE_ID}`);
+  await page.goto(`/i/${INVOICE_ID}`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: `Invoice #${INVOICE_ID}` })).toBeVisible();
 }
 
@@ -47,7 +47,7 @@ test.describe('Money flows hand the wallet the exact payload', () => {
   test('submit', async ({ page }) => {
     const dueDate = localDateInput(30);
     await installMoneyFlowStubs(page, { wallet: FREELANCER });
-    await page.goto('/submit');
+    await page.goto('/submit', { waitUntil: 'domcontentloaded' });
 
     await page.getByPlaceholder('G...').fill(PAYER);
     await page.getByPlaceholder('5000.00').first().fill('1234.56');

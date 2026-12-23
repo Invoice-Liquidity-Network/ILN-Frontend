@@ -37,7 +37,10 @@ import { expect, test, type Page } from '@playwright/test';
  */
 
 const BASE_URL = process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:3000';
-const TARGET = process.env.DARK_FEATURE_SMOKE_TARGET ?? 'all';
+// This spec is for manually dispatched smoke runs against a flag-enabled
+// deployment. Leave TARGET empty in normal CI so these checks skip instead of
+// failing against a build where the dark features are disabled.
+const TARGET = process.env.DARK_FEATURE_SMOKE_TARGET ?? '';
 
 function shouldRun(feature: 'insurance-pool' | 'oracle-badge' | 'invoice-nft'): boolean {
   return TARGET === 'all' || TARGET === feature;

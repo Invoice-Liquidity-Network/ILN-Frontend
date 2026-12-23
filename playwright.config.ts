@@ -15,6 +15,11 @@ export default defineConfig({
     baseURL: configuredBaseUrl,
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
+    // Most specs intercept API/RPC traffic with page.route(). Playwright cannot
+    // intercept requests handled by a service worker, so the production PWA
+    // worker would bypass those mocks. Offline/PWA specs opt back in with
+    // `test.use({ serviceWorkers: 'allow' })`.
+    serviceWorkers: 'block',
   },
   // Retry in CI only: browser network-state events (e.g. the 'online' event
   // after context.setOffline) can lag under a loaded runner and trip timing

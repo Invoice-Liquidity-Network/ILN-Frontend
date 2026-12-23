@@ -50,7 +50,7 @@ test.describe('Indexer browser boundary', () => {
     await page.goto('/i/1');
     await expect(page.getByText('Event History')).toBeVisible({ timeout: 60000 });
     // MSW serves an empty feed with no freshness headers: shown as unknown, not live.
-    await expect(page.getByText('Indexer freshness unknown')).toBeVisible();
+    await expect(page.locator('[data-freshness="unknown"]')).toBeVisible();
 
     expect(indexerRequests.length).toBeGreaterThan(0);
     for (const url of indexerRequests) {

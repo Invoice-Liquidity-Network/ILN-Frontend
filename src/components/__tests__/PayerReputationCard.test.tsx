@@ -77,7 +77,9 @@ describe('PayerReputationCard', () => {
     render(<PayerReputationCard address="GADDR" />);
 
     await screen.findByText('Reputation');
-    expect(consoleSpy).toHaveBeenCalledWith('Failed to load reputation:', expect.any(Error));
+    await waitFor(() =>
+      expect(consoleSpy).toHaveBeenCalledWith('Failed to load reputation:', expect.any(Error))
+    );
     consoleSpy.mockRestore();
   });
 
