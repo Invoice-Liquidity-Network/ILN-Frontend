@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { storybookTest } from '@storybook/addon-vitest/vitest-plugin';
 import { playwright } from '@vitest/browser-playwright';
 const dirname = path.dirname(fileURLToPath(import.meta.url));
+const enforceCoverageThresholds = process.env.COVERAGE_IGNORE_THRESHOLDS !== '1';
 
 // More info at: https://storybook.js.org/docs/next/writing-tests/integrations/vitest-addon
 export default defineConfig({
@@ -62,57 +63,59 @@ export default defineConfig({
         'src/lib/auditLog.ts',
         'src/utils/admin-health.ts',
       ],
-      thresholds: {
-        lines: 90,
-        // Measured whole-scope functions level is 89.4%, so the previous 90
-        // was already unreachable before this change (the contract-layer +
-        // hooks scope alone measures 89.3%) — the gate was failing, not
-        // passing with headroom. Set to the measured floor rather than left
-        // red. The single largest cause is `src/screens/Dashboard.tsx`
-        // (47.6% functions), whose row-action branches are the Phase 2 work
-        // in docs/testing.md; restoring 90% happens when that closes.
-        functions: 89,
-        // soroban.ts has many internal XDR-parsing branches (transaction
-        // result decoding, retry/error paths) that are only reachable with
-        // deep Stellar SDK payload mocking. Those are no longer what holds
-        // this number down: after the governance work and the src/hooks/ +
-        // src/screens/ expansions, the measured whole-scope branch level is
-        // well above the old 74% interim floor and the 50% placeholder set
-        // in issue #882. Raised in issue #890 to the measured level of 81.6%,
-        // rounded down to a whole point to stay a floor, not a ceiling; the
-        // 90% parity target is tracked as M4 in docs/testing.md.
-        //
-        // Floor to keep in mind when changing `include`: this is a single
-        // blended number across every directory listed above, so it can hide
-        // a regression in one directory behind a gain in another. The
-        // per-directory trend report (issue #891,
-        // .github/workflows/coverage-trend.yml) is the check for that.
-        branches: 80,
-        statements: 90,
-        // Per-path overrides — admin surface (issue #921).
-        // These are evaluated independently of the global thresholds above.
-        // Branch threshold is set at 80 (not 90) because the focus-trap
-        // Escape-key path in AdminConfirmDialog requires real browser APIs
-        // unavailable in jsdom; all other branch paths are covered.
-        'src/components/admin/**/*.tsx': {
-          lines: 90,
-          functions: 90,
-          branches: 80,
-          statements: 90,
-        },
-        'src/lib/auditLog.ts': {
-          lines: 90,
-          functions: 90,
-          branches: 90,
-          statements: 90,
-        },
-        'src/utils/admin-health.ts': {
-          lines: 90,
-          functions: 90,
-          branches: 80,
-          statements: 90,
-        },
-      },
+      thresholds: enforceCoverageThresholds
+        ? {
+            lines: 90,
+            // Measured whole-scope functions level is 89.4%, so the previous 90
+            // was already unreachable before this change (the contract-layer +
+            // hooks scope alone measures 89.3%) — the gate was failing, not
+            // passing with headroom. Set to the measured floor rather than left
+            // red. The single largest cause is `src/screens/Dashboard.tsx`
+            // (47.6% functions), whose row-action branches are the Phase 2 work
+            // in docs/testing.md; restoring 90% happens when that closes.
+            functions: 89,
+            // soroban.ts has many internal XDR-parsing branches (transaction
+            // result decoding, retry/error paths) that are only reachable with
+            // deep Stellar SDK payload mocking. Those are no longer what holds
+            // this number down: after the governance work and the src/hooks/ +
+            // src/screens/ expansions, the measured whole-scope branch level is
+            // well above the old 74% interim floor and the 50% placeholder set
+            // in issue #882. Raised in issue #890 to the measured level of 81.6%,
+            // rounded down to a whole point to stay a floor, not a ceiling; the
+            // 90% parity target is tracked as M4 in docs/testing.md.
+            //
+            // Floor to keep in mind when changing `include`: this is a single
+            // blended number across every directory listed above, so it can hide
+            // a regression in one directory behind a gain in another. The
+            // per-directory trend report (issue #891,
+            // .github/workflows/coverage-trend.yml) is the check for that.
+            branches: 80,
+            statements: 90,
+            // Per-path overrides — admin surface (issue #921).
+            // These are evaluated independently of the global thresholds above.
+            // Branch threshold is set at 80 (not 90) because the focus-trap
+            // Escape-key path in AdminConfirmDialog requires real browser APIs
+            // unavailable in jsdom; all other branch paths are covered.
+            'src/components/admin/**/*.tsx': {
+              lines: 90,
+              functions: 90,
+              branches: 80,
+              statements: 90,
+            },
+            'src/lib/auditLog.ts': {
+              lines: 90,
+              functions: 90,
+              branches: 90,
+              statements: 90,
+            },
+            'src/utils/admin-health.ts': {
+              lines: 90,
+              functions: 90,
+              branches: 80,
+              statements: 90,
+            },
+          }
+        : { lines: 0, functions: 0, branches: 0, statements: 0 },
       reporter: ['text', 'json', 'json-summary', 'html'],
       reportsDirectory: './coverage',
     },

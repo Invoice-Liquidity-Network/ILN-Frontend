@@ -23,7 +23,7 @@
   "vitest": {
     "configFile": "vitest.config.ts"
   },
-  "reporters": ["html", "json", "text", "text-summary"],
+  "reporters": ["html", "json", "clear-text", "progress-append-only"],
   "htmlReporter": {
     "fileName": "mutation-report/index.html"
   },

@@ -85,6 +85,9 @@ jobs:
 
       # ── Build-time check (confirms no storybook-static leaks into .next/) ───
 
+      - name: Remove Storybook build output before production build
+        run: rm -rf storybook-static
+
       - name: Build Next.js production app
         run: pnpm run build
         env:
