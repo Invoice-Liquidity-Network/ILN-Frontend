@@ -13,11 +13,17 @@ import {
   parseAmountToUnits,
 } from '@/utils/invoiceSubmission';
 import { submitInvoicesBatch } from '@/utils/soroban';
+import {
+  buildBatchCsvTemplate,
+  CONTRACT_BATCH_LIMIT,
+  type BatchInvoiceSubmissionResult,
+} from '@/utils/batchInvoices';
 
 const MAX_BATCH_SIZE = 50;
 
 export interface BatchInvoiceRow extends InvoiceFormValues {
   id: string;
+  csvLineNumber?: number;
   errors?: Partial<Record<keyof InvoiceFormValues, string>>;
 }
 
@@ -26,10 +32,6 @@ interface BatchInvoiceFormProps {
 }
 
 type InputMode = 'csv' | 'form';
-
-const CSV_TEMPLATE = `payer,amount,token,discount_rate,due_date
-GABC123EXAMPLE456DEF789GHI012JKL345MNO678PQR901STU234VWX567YZ,1000.00,USDC,3.50,2024-12-31
-GDEF456EXAMPLE789ABC012GHI345JKL678MNO901PQR234STU567VWX890YZ,2500.50,EURC,4.25,2025-01-15`;
 
 export default function BatchInvoiceForm({ onSuccess }: BatchInvoiceFormProps) {
   const { address, signTx } = useWallet();
@@ -50,16 +52,21 @@ export default function BatchInvoiceForm({ onSuccess }: BatchInvoiceFormProps) {
     },
   ]);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [submissionResults, setSubmissionResults] = useState<
-    Array<{ id: string; success: boolean; error?: string }>
-  >([]);
+  const [submissionResults, setSubmissionResults] = useState<BatchInvoiceSubmissionResult[]>([]);
 
   const currentRows = inputMode === 'csv' ? csvData : formRows;
 
   const getTokenIdFromSymbol = useCallback(
     (symbol: string): string => {
-      const token = Array.from(tokenMap.values()).find((t) => t.symbol === symbol.toUpperCase());
-      return token?.contractId || defaultToken?.contractId || '';
+      const normalized = symbol.trim().toUpperCase();
+      if (!normalized) {
+        return defaultToken?.contractId || '';
+      }
+      const token = Array.from(tokenMap.values()).find(
+        (t) => t.symbol.toUpperCase() === normalized
+      );
+      if (token) return token.contractId;
+      return tokenMap.size > 0 ? '' : defaultToken?.contractId || '';
     },
     [tokenMap, defaultToken]
   );
@@ -71,28 +78,33 @@ export default function BatchInvoiceForm({ onSuccess }: BatchInvoiceFormProps) {
 
       setCsvFile(file);
 
-      Papa.parse(file, {
+      Papa.parse<Record<string, string | undefined>>(file, {
         header: true,
         skipEmptyLines: true,
         complete: (results) => {
           if (results.errors.length > 0) {
+            const errRow =
+              typeof results.errors[0].row === 'number'
+                ? `CSV line ${results.errors[0].row + 2}: `
+                : '';
             addToast({
               type: 'error',
               title: 'CSV Parse Error',
-              message: results.errors[0].message,
+              message: `${errRow}${results.errors[0].message}`,
             });
             return;
           }
 
           const rows: BatchInvoiceRow[] = results.data
             .slice(0, MAX_BATCH_SIZE)
-            .map((row: any, index) => ({
+            .map((row, index) => ({
               id: `csv-${index + 1}`,
-              payer: row.payer || '',
-              amount: row.amount || '',
-              tokenId: getTokenIdFromSymbol(row.token || 'USDC'),
-              discountRate: row.discount_rate || '3.00',
-              dueDate: row.due_date || getMinimumDueDate(),
+              csvLineNumber: index + 2,
+              payer: row.payer?.trim() || '',
+              amount: row.amount?.trim() || '',
+              tokenId: getTokenIdFromSymbol(row.token ?? ''),
+              discountRate: row.discount_rate?.trim() || '3.00',
+              dueDate: row.due_date?.trim() || getMinimumDueDate(),
             }));
 
           setCsvData(rows);
@@ -114,7 +126,7 @@ export default function BatchInvoiceForm({ onSuccess }: BatchInvoiceFormProps) {
         },
       });
     },
-    [addToast, defaultToken, getTokenIdFromSymbol]
+    [addToast, getTokenIdFromSymbol]
   );
 
   const addFormRow = () => {
@@ -149,25 +161,36 @@ export default function BatchInvoiceForm({ onSuccess }: BatchInvoiceFormProps) {
     );
   };
 
-  const validateAllRows = (): BatchInvoiceRow[] => {
+  const validatedRows = useMemo<BatchInvoiceRow[]>(() => {
     return currentRows.map((row) => {
-      const errors = validateInvoiceForm(
-        row,
-        true,
-        tokenMap.get(row.tokenId)?.decimals || 7,
-        tokenMap.get(row.tokenId)?.symbol || 'USDC'
-      );
+      const token = tokenMap.get(row.tokenId);
+      const decimals = token?.decimals ?? 7;
+      const symbol = token?.symbol || 'USDC';
+      const errors = validateInvoiceForm(row, true, decimals, symbol);
+      const parsedUnits = parseAmountToUnits(row.amount, decimals);
+      const maxUnits = 10_000_000n * 10n ** BigInt(decimals);
+      if (!row.amount.trim()) {
+        errors.amount = 'Amount must be provided.';
+      } else if (parsedUnits === null) {
+        errors.amount = `Amount must use at most ${decimals} decimal places for ${symbol}`;
+      } else if (parsedUnits <= 0n || parsedUnits > maxUnits) {
+        errors.amount = 'Amount must be between 0 and 10,000,000';
+      } else {
+        delete errors.amount;
+      }
       return { ...row, errors };
     });
-  };
+  }, [currentRows, tokenMap]);
 
-  const validatedRows = useMemo(() => validateAllRows(), [currentRows, tokenMap]);
   const hasErrors = validatedRows.some((row) => row.errors && Object.keys(row.errors).length > 0);
   const totalAmount = useMemo(() => {
     return validatedRows.reduce((sum, row) => {
       if (row.errors && Object.keys(row.errors).length > 0) return sum;
-      const amount = parseAmountToUnits(row.amount, tokenMap.get(row.tokenId)?.decimals || 7);
-      return sum + (amount || 0n);
+      const decimals = tokenMap.get(row.tokenId)?.decimals ?? 7;
+      const amount = parseAmountToUnits(row.amount, decimals) ?? 0n;
+      const scaled =
+        decimals <= 7 ? amount * 10n ** BigInt(7 - decimals) : amount / 10n ** BigInt(decimals - 7);
+      return sum + scaled;
     }, 0n);
   }, [validatedRows, tokenMap]);
 
@@ -182,7 +205,11 @@ export default function BatchInvoiceForm({ onSuccess }: BatchInvoiceFormProps) {
     });
 
     try {
-      const rawResults = await submitInvoicesBatch(address!, currentRows, signTx);
+      const payload = currentRows.map((row) => ({
+        ...row,
+        decimals: tokenMap.get(row.tokenId)?.decimals,
+      }));
+      const rawResults = await submitInvoicesBatch(address!, payload, signTx);
       const batchSummary = Array.isArray(rawResults)
         ? undefined
         : (rawResults as unknown as { successful?: number });
@@ -190,6 +217,7 @@ export default function BatchInvoiceForm({ onSuccess }: BatchInvoiceFormProps) {
         ? rawResults
         : currentRows.map((row, index) => ({
             id: row.id,
+            csvLineNumber: row.csvLineNumber,
             success: index < (batchSummary?.successful ?? 0),
             error:
               index >= (batchSummary?.successful ?? 0) ? 'Invoice was not submitted' : undefined,
@@ -221,7 +249,7 @@ export default function BatchInvoiceForm({ onSuccess }: BatchInvoiceFormProps) {
   };
 
   const downloadTemplate = () => {
-    const blob = new Blob([CSV_TEMPLATE], { type: 'text/csv' });
+    const blob = new Blob([buildBatchCsvTemplate()], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -409,7 +437,10 @@ export default function BatchInvoiceForm({ onSuccess }: BatchInvoiceFormProps) {
                 </span>
               ) : (
                 <span>
-                  Ready to submit {currentRows.length} invoice{currentRows.length !== 1 ? 's' : ''}
+                  Ready to submit {currentRows.length} invoice{currentRows.length !== 1 ? 's' : ''}{' '}
+                  ({Math.ceil(currentRows.length / CONTRACT_BATCH_LIMIT)} atomic batch
+                  {Math.ceil(currentRows.length / CONTRACT_BATCH_LIMIT) !== 1 ? 'es' : ''}, up to{' '}
+                  {CONTRACT_BATCH_LIMIT} per wallet prompt)
                 </span>
               )}
             </div>
@@ -458,7 +489,10 @@ export default function BatchInvoiceForm({ onSuccess }: BatchInvoiceFormProps) {
                 </span>
                 <div className="flex-1">
                   <div className="font-medium">
-                    Invoice #{index + 1} - {result.success ? 'Success' : 'Failed'}
+                    {result.csvLineNumber
+                      ? `CSV line ${result.csvLineNumber}`
+                      : `Invoice #${index + 1}`}{' '}
+                    - {result.success ? 'Success' : 'Failed'}
                   </div>
                   {result.error && <div className="text-sm opacity-80">{result.error}</div>}
                 </div>
@@ -494,7 +528,9 @@ function BatchInvoiceRow({
 
   return (
     <tr className={hasErrors ? 'bg-red-50' : ''}>
-      <td className="px-4 py-3 text-sm font-medium">{index + 1}</td>
+      <td className="px-4 py-3 text-sm font-medium">
+        {row.csvLineNumber ? `Line ${row.csvLineNumber}` : index + 1}
+      </td>
       <td className="px-4 py-3">
         {isEditable ? (
           <input
