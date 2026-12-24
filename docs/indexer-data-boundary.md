@@ -12,11 +12,11 @@ The ILN frontend components consume data from an external indexer service that a
 
 All indexer endpoints are configured via environment variables to enforce a single source of truth:
 
-| Variable | Scope | Purpose | Default |
-|----------|-------|---------|---------|
-| `NEXT_PUBLIC_INDEXER_API_URL` | Browser (client-side) | REST API for activity feeds, analytics charts | `https://api.iln.example.com` |
-| `NEXT_PUBLIC_INDEXER_WS_URL` | Browser (client-side) | WebSocket for real-time updates | `ws://localhost:8080/ws` |
-| `INDEXER_URL` | Server-side | Server-side indexer access (leaderboard, API routes) | (no default) |
+| Variable                      | Scope                 | Purpose                                              | Default                       |
+| ----------------------------- | --------------------- | ---------------------------------------------------- | ----------------------------- |
+| `NEXT_PUBLIC_INDEXER_API_URL` | Browser (client-side) | REST API for activity feeds, analytics charts        | `https://api.iln.example.com` |
+| `NEXT_PUBLIC_INDEXER_WS_URL`  | Browser (client-side) | WebSocket for real-time updates                      | `ws://localhost:8080/ws`      |
+| `INDEXER_URL`                 | Server-side           | Server-side indexer access (leaderboard, API routes) | (no default)                  |
 
 **Important**: All browser components MUST use `NEXT_PUBLIC_INDEXER_API_URL` for REST API calls. Server-side code MUST use `INDEXER_URL`. Mixing these scopes is a security violation.
 
@@ -24,12 +24,12 @@ All indexer endpoints are configured via environment variables to enforce a sing
 
 The following components are authorized to access the indexer:
 
-| Component | Endpoint | Method | Data Type |
-|-----------|----------|--------|-----------|
-| `ActivityFeed.tsx` | `/invoice/{invoiceId}/events` | GET | Invoice event history |
-| `DefaultRateChart.tsx` | `/analytics/defaults?period=12m` | GET | Protocol default rate analytics |
-| `FundingChart.tsx` | `/v1/analytics/funding?period={range}` | GET | LP funding volume history |
-| `leaderboard.ts` (server) | `/leaderboard?type={type}&period={period}` | GET | Protocol leaderboard data |
+| Component                 | Endpoint                                   | Method | Data Type                       |
+| ------------------------- | ------------------------------------------ | ------ | ------------------------------- |
+| `ActivityFeed.tsx`        | `/invoice/{invoiceId}/events`              | GET    | Invoice event history           |
+| `DefaultRateChart.tsx`    | `/analytics/defaults?period=12m`           | GET    | Protocol default rate analytics |
+| `FundingChart.tsx`        | `/v1/analytics/funding?period={range}`     | GET    | LP funding volume history       |
+| `leaderboard.ts` (server) | `/leaderboard?type={type}&period={period}` | GET    | Protocol leaderboard data       |
 
 ### Access Boundary Rules
 
@@ -45,20 +45,23 @@ The following components are authorized to access the indexer:
 **Endpoint**: `GET {NEXT_PUBLIC_INDEXER_API_URL}/invoice/{invoiceId}/events`
 
 **Request Parameters**:
+
 - `invoiceId` (path): BigInt identifier of the invoice
 
 **Response Schema**:
+
 ```typescript
 interface RawInvoiceEvent {
-  type?: string;              // Event type (e.g., "submitted", "funded", "paid")
+  type?: string; // Event type (e.g., "submitted", "funded", "paid")
   timestamp?: number | string; // Unix timestamp or ISO string
-  actor?: string;            // Stellar public key of the actor
+  actor?: string; // Stellar public key of the actor
   data?: Record<string, unknown>; // Event-specific payload (e.g., amount)
-  [key: string]: unknown;     // Additional properties
+  [key: string]: unknown; // Additional properties
 }
 ```
 
 **Expected Event Types**:
+
 - `submitted`, `invoice_submitted` → Invoice submitted to protocol
 - `funded`, `invoice_funded` → Invoice funded by LP
 - `paid`, `invoice_paid` → Invoice settled by payer
@@ -69,6 +72,7 @@ interface RawInvoiceEvent {
 - `dispute_resolved`, `invoice_resolved` → Dispute resolved
 
 **Error Responses**:
+
 - `404`: Invoice not found
 - `500`: Indexer internal error
 - `503`: Indexer unavailable
@@ -78,16 +82,18 @@ interface RawInvoiceEvent {
 **Endpoint**: `GET {NEXT_PUBLIC_INDEXER_API_URL}/analytics/defaults?period=12m`
 
 **Request Parameters**:
+
 - `period` (query): Time period (e.g., "12m", "6m", "30d")
 
 **Response Schema**:
+
 ```typescript
 interface MonthlyDefaultBucket {
-  date: string;           // ISO date string (YYYY-MM)
-  label: string;         // Display label (e.g., "Jan 2024")
-  defaulted: number;     // Count of defaulted invoices
-  funded: number;        // Count of funded invoices
-  defaultRate: number;   // Percentage (0-100)
+  date: string; // ISO date string (YYYY-MM)
+  label: string; // Display label (e.g., "Jan 2024")
+  defaulted: number; // Count of defaulted invoices
+  funded: number; // Count of funded invoices
+  defaultRate: number; // Percentage (0-100)
 }
 
 interface AnalyticsResponse {
@@ -97,6 +103,7 @@ interface AnalyticsResponse {
 ```
 
 **Error Responses**:
+
 - `400`: Invalid period parameter
 - `500`: Indexer internal error
 - `503`: Indexer unavailable
@@ -106,22 +113,24 @@ interface AnalyticsResponse {
 **Endpoint**: `GET {NEXT_PUBLIC_INDEXER_API_URL}/v1/analytics/funding?period={range}`
 
 **Request Parameters**:
+
 - `period` (query): Time range ("7d", "30d", "90d", "all")
 
 **Response Schema**:
+
 ```typescript
 interface TokenFunding {
-  symbol: string;          // Token symbol (USDC, EURC, XLM)
-  amount: number;          // Whole unit amount
-  color: string;          // Display color (hex or CSS var)
+  symbol: string; // Token symbol (USDC, EURC, XLM)
+  amount: number; // Whole unit amount
+  color: string; // Display color (hex or CSS var)
 }
 
 interface DailyFundingBucket {
-  date: string;                    // ISO date string (YYYY-MM-DD)
-  label: string;                   // Display label (e.g., "Jan 15")
-  total_usdc_equiv: number;        // Total funding in USDC equivalent
-  invoices_funded: number;         // Count of funded invoices
-  tokens: TokenFunding[];          // Token breakdown
+  date: string; // ISO date string (YYYY-MM-DD)
+  label: string; // Display label (e.g., "Jan 15")
+  total_usdc_equiv: number; // Total funding in USDC equivalent
+  invoices_funded: number; // Count of funded invoices
+  tokens: TokenFunding[]; // Token breakdown
 }
 
 interface FundingResponse {
@@ -130,6 +139,7 @@ interface FundingResponse {
 ```
 
 **Error Responses**:
+
 - `400`: Invalid period parameter
 - `500`: Indexer internal error
 - `503`: Indexer unavailable
@@ -139,20 +149,23 @@ interface FundingResponse {
 **Endpoint**: `GET {INDEXER_URL}/leaderboard?type={type}&period={period}`
 
 **Request Parameters**:
+
 - `type` (query): Leaderboard type (e.g., "lp", "freelancer")
 - `period` (query): Time period (e.g., "30d", "all")
 
 **Response Schema**:
+
 ```typescript
 interface LeaderboardEntry {
-  address: string;      // Stellar public key
-  score: number;        // Leaderboard score
-  rank: number;         // Current rank
+  address: string; // Stellar public key
+  score: number; // Leaderboard score
+  rank: number; // Current rank
   [key: string]: unknown; // Additional fields
 }
 ```
 
 **Error Responses**:
+
 - `400`: Invalid parameters
 - `500`: Indexer internal error
 - `503`: Indexer unavailable
@@ -161,14 +174,15 @@ interface LeaderboardEntry {
 
 All indexer API calls MUST include explicit timeout configurations:
 
-| Endpoint Type | Timeout | Rationale |
-|---------------|---------|-----------|
-| Activity Feed | 10 seconds | Event history is critical for invoice pages |
-| Analytics Charts | 15 seconds | Analytics can tolerate slight delays |
-| Leaderboard | 10 seconds | Leaderboard data is cached server-side |
-| WebSocket | 30 seconds (connection) | Initial connection timeout |
+| Endpoint Type    | Timeout                 | Rationale                                   |
+| ---------------- | ----------------------- | ------------------------------------------- |
+| Activity Feed    | 10 seconds              | Event history is critical for invoice pages |
+| Analytics Charts | 15 seconds              | Analytics can tolerate slight delays        |
+| Leaderboard      | 10 seconds              | Leaderboard data is cached server-side      |
+| WebSocket        | 30 seconds (connection) | Initial connection timeout                  |
 
 **Implementation**:
+
 ```typescript
 // Use AbortController for timeout control
 const controller = new AbortController();
@@ -202,13 +216,13 @@ Components MUST implement explicit error states:
 
 ### Error Types & Recovery
 
-| Error Type | User Message | Recovery Action |
-|------------|--------------|-----------------|
-| Network Error | "Unable to connect to indexer service" | Retry button, check network |
-| Timeout | "Request timed out. Please try again." | Retry button |
-| 404 Not Found | "Data not found" | No retry, show empty state |
-| 500/503 | "Indexer service temporarily unavailable" | Retry button, escalate if persistent |
-| Malformed Data | "Received invalid data from indexer" | Log error, show fallback UI, escalate |
+| Error Type     | User Message                              | Recovery Action                       |
+| -------------- | ----------------------------------------- | ------------------------------------- |
+| Network Error  | "Unable to connect to indexer service"    | Retry button, check network           |
+| Timeout        | "Request timed out. Please try again."    | Retry button                          |
+| 404 Not Found  | "Data not found"                          | No retry, show empty state            |
+| 500/503        | "Indexer service temporarily unavailable" | Retry button, escalate if persistent  |
+| Malformed Data | "Received invalid data from indexer"      | Log error, show fallback UI, escalate |
 
 ### Schema Validation
 
@@ -254,12 +268,12 @@ When authentication is added to the indexer:
 
 ### Incident Severity Levels
 
-| Severity | Description | Response Time | Escalation |
-|----------|-------------|---------------|------------|
-| P0 | Indexer completely down, all data unavailable | 15 minutes | Page on-call DevOps |
-| P1 | Indexer degraded, partial data unavailable | 1 hour | Create incident, notify team |
-| P2 | Indexer slow, timeouts occurring | 4 hours | Create ticket, monitor |
-| P3 | Minor data inconsistencies | 1 business day | Create ticket |
+| Severity | Description                                   | Response Time  | Escalation                   |
+| -------- | --------------------------------------------- | -------------- | ---------------------------- |
+| P0       | Indexer completely down, all data unavailable | 15 minutes     | Page on-call DevOps          |
+| P1       | Indexer degraded, partial data unavailable    | 1 hour         | Create incident, notify team |
+| P2       | Indexer slow, timeouts occurring              | 4 hours        | Create ticket, monitor       |
+| P3       | Minor data inconsistencies                    | 1 business day | Create ticket                |
 
 ### Monitoring & Alerting
 
@@ -338,6 +352,6 @@ All indexer API calls should be logged for audit purposes:
 
 ## Change Log
 
-| Date | Change | Author |
-|------|--------|--------|
+| Date       | Change                | Author   |
+| ---------- | --------------------- | -------- |
 | 2026-10-16 | Initial documentation | Devin AI |

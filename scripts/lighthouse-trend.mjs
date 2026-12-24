@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* eslint-disable no-console -- CLI script: stdout is its interface. */
 /**
  * Lighthouse CI trend checker (#795).
  *
@@ -29,7 +30,7 @@
  *     a soft warning is present (opt-in to gate on trends later).
  */
 
-import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync } from 'fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'fs';
 import { join } from 'path';
 
 const PERF_DELTA = parseFloat(process.env.LHCI_TREND_PERF_DELTA ?? '0.05');
@@ -154,7 +155,9 @@ if (!currentData) {
 }
 
 const urls = Object.keys(currentData.urlGroups);
-console.log(`[lighthouse-trend] Current run: ${currentData.rawCount} reports across ${urls.length} URL(s)`);
+console.log(
+  `[lighthouse-trend] Current run: ${currentData.rawCount} reports across ${urls.length} URL(s)`
+);
 
 const history = loadHistory();
 const baseline = computeBaseline(history, urls);
@@ -184,7 +187,12 @@ for (const url of urls) {
     const delta = cur.performance - base.performance;
     if (delta < -PERF_DELTA) {
       const msg = `Performance score regressed by ${(delta * 100).toFixed(1)}pts (${(base.performance * 100).toFixed(0)} → ${(cur.performance * 100).toFixed(0)})`;
-      row.warnings.push({ metric: 'categories:performance', delta, message: msg, severity: 'soft-warning' });
+      row.warnings.push({
+        metric: 'categories:performance',
+        delta,
+        message: msg,
+        severity: 'soft-warning',
+      });
       warnings.push({ url, ...row.warnings[row.warnings.length - 1] });
     }
   }
@@ -194,7 +202,12 @@ for (const url of urls) {
     const delta = cur.lcp - base.lcp;
     if (delta > LCP_DELTA) {
       const msg = `LCP regressed by ${delta.toFixed(0)}ms (${base.lcp.toFixed(0)} → ${cur.lcp.toFixed(0)}ms)`;
-      row.warnings.push({ metric: 'largest-contentful-paint', delta, message: msg, severity: 'soft-warning' });
+      row.warnings.push({
+        metric: 'largest-contentful-paint',
+        delta,
+        message: msg,
+        severity: 'soft-warning',
+      });
       warnings.push({ url, ...row.warnings[row.warnings.length - 1] });
     }
   }
@@ -204,7 +217,12 @@ for (const url of urls) {
     const delta = cur.cls - base.cls;
     if (delta > CLS_DELTA) {
       const msg = `CLS regressed by ${delta.toFixed(3)} (${base.cls.toFixed(3)} → ${cur.cls.toFixed(3)})`;
-      row.warnings.push({ metric: 'cumulative-layout-shift', delta, message: msg, severity: 'soft-warning' });
+      row.warnings.push({
+        metric: 'cumulative-layout-shift',
+        delta,
+        message: msg,
+        severity: 'soft-warning',
+      });
       warnings.push({ url, ...row.warnings[row.warnings.length - 1] });
     }
   }
@@ -214,7 +232,12 @@ for (const url of urls) {
     const delta = cur.tbt - base.tbt;
     if (delta > TBT_DELTA) {
       const msg = `Total Blocking Time regressed by ${delta.toFixed(0)}ms (${base.tbt.toFixed(0)} → ${cur.tbt.toFixed(0)}ms)`;
-      row.warnings.push({ metric: 'total-blocking-time', delta, message: msg, severity: 'soft-warning' });
+      row.warnings.push({
+        metric: 'total-blocking-time',
+        delta,
+        message: msg,
+        severity: 'soft-warning',
+      });
       warnings.push({ url, ...row.warnings[row.warnings.length - 1] });
     }
   }
@@ -225,13 +248,18 @@ for (const url of urls) {
 // Console output
 if (warnings.length === 0) {
   console.log('[lighthouse-trend] ✅ No soft-warning trend regressions detected.');
-  if (!baseline) console.log('[lighthouse-trend] (No baseline — history will be seeded from this run)');
+  if (!baseline)
+    console.log('[lighthouse-trend] (No baseline — history will be seeded from this run)');
 } else {
-  console.warn(`[lighthouse-trend] ⚠️  ${warnings.length} soft-warning trend regression(s) detected (still passing hard gate):`);
+  console.warn(
+    `[lighthouse-trend] ⚠️  ${warnings.length} soft-warning trend regression(s) detected (still passing hard gate):`
+  );
   for (const w of warnings) {
     console.warn(`  - [${w.metric}] ${w.url}: ${w.message}`);
   }
-  console.warn('[lighthouse-trend] These are soft warnings — CI will not fail. Review the trend report artifact.');
+  console.warn(
+    '[lighthouse-trend] These are soft warnings — CI will not fail. Review the trend report artifact.'
+  );
 }
 
 // Persist trend report for artifact upload
@@ -269,11 +297,14 @@ try {
     const warnStr = r.warnings.length ? r.warnings.map((w) => w.metric).join(', ') : '—';
     md += `| ${r.url} | ${cur.performance != null ? (cur.performance * 100).toFixed(0) : '—'} | ${cur.lcp != null ? cur.lcp.toFixed(0) + 'ms' : '—'} | ${cur.cls != null ? cur.cls.toFixed(3) : '—'} | ${cur.tbt != null ? cur.tbt.toFixed(0) + 'ms' : '—'} | ${warnStr} |\n`;
   }
-  if (!baseline) md += `\n> No baseline found (first run). This run will seed \`.lighthouseci-history/trend-history.json\` for future comparisons.\n`;
+  if (!baseline)
+    md += `\n> No baseline found (first run). This run will seed \`.lighthouseci-history/trend-history.json\` for future comparisons.\n`;
   md += `\n---\n_See \`trend-report.json\` for full structured data. Hard-fail gates remain in \`.lighthouserc.json\`.\n`;
 
   writeFileSync('.lighthouseci/trend-report.md', md);
-  console.log('[lighthouse-trend] Wrote .lighthouseci/trend-report.json and .lighthouseci/trend-report.md');
+  console.log(
+    '[lighthouse-trend] Wrote .lighthouseci/trend-report.json and .lighthouseci/trend-report.md'
+  );
 } catch (e) {
   console.warn('[lighthouse-trend] Failed to write trend report', e);
 }
@@ -325,11 +356,14 @@ try {
   trimmed.sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
 
   writeFileSync(HISTORY_PATH, JSON.stringify({ entries: trimmed, updatedAt: now }, null, 2));
-  console.log(`[lighthouse-trend] Updated history at ${HISTORY_PATH} (${trimmed.length} total entries)`);
+  console.log(
+    `[lighthouse-trend] Updated history at ${HISTORY_PATH} (${trimmed.length} total entries)`
+  );
 
   // Also write a simple CSV for trend view (easy to chart in CI or locally)
   const csvPath = join(historyDir, 'trend-history.csv');
-  const header = 'timestamp,url,branch,sha,performance,accessibility,best-practices,seo,lcp,cls,tbt,fcp,tti\n';
+  const header =
+    'timestamp,url,branch,sha,performance,accessibility,best-practices,seo,lcp,cls,tbt,fcp,tti\n';
   const rows_csv = trimmed
     .map(
       (e) =>

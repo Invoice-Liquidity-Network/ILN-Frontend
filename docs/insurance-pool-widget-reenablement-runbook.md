@@ -17,13 +17,13 @@ surface and must reflect **Complete** for every artifact row before proceeding.
 All four readiness artifacts must be **Complete** before starting this runbook. Verify each against the
 per-feature dashboard in [docs/mainnet-launch-notes.md](mainnet-launch-notes.md#per-feature-readiness-dashboard).
 
-| Artifact | Required state | Where to verify |
-| --- | --- | --- |
-| Smoke test coverage | At least one test in `e2e/mainnet-smoke.spec.ts` exercises the Insurance Pool panel surface | PR history or CI run against `dev` |
-| Visual baseline | A Chromatic story for `InsurancePoolPanel` in the enabled state exists and is approved | Chromatic project dashboard |
-| Rollback step | Step 1 of [docs/incident-response.md](incident-response.md#step-1-execute-feature-flag-kill-switches) lists `NEXT_PUBLIC_INSURANCE_POOL_ENABLED=false` as a kill-switch | Current file — already present |
-| Flag review | `docs/feature-flags.md` flag tracking table shows Stage 1 (introduction) and `false` default confirmed | [docs/feature-flags.md](feature-flags.md#flag-tracking-table) |
-| Backend contract readiness | The insurance pool contract audit is complete and the mainnet contract address is confirmed | [ILN-Smart-Contract mainnet readiness tracking](https://github.com/Invoice-Liquidity-Network/ILN-Smart-Contract/blob/dev/docs/mainnet-launch-checklist.md) |
+| Artifact                   | Required state                                                                                                                                                          | Where to verify                                                                                                                                            |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Smoke test coverage        | At least one test in `e2e/mainnet-smoke.spec.ts` exercises the Insurance Pool panel surface                                                                             | PR history or CI run against `dev`                                                                                                                         |
+| Visual baseline            | A Chromatic story for `InsurancePoolPanel` in the enabled state exists and is approved                                                                                  | Chromatic project dashboard                                                                                                                                |
+| Rollback step              | Step 1 of [docs/incident-response.md](incident-response.md#step-1-execute-feature-flag-kill-switches) lists `NEXT_PUBLIC_INSURANCE_POOL_ENABLED=false` as a kill-switch | Current file — already present                                                                                                                             |
+| Flag review                | `docs/feature-flags.md` flag tracking table shows Stage 1 (introduction) and `false` default confirmed                                                                  | [docs/feature-flags.md](feature-flags.md#flag-tracking-table)                                                                                              |
+| Backend contract readiness | The insurance pool contract audit is complete and the mainnet contract address is confirmed                                                                             | [ILN-Smart-Contract mainnet readiness tracking](https://github.com/Invoice-Liquidity-Network/ILN-Smart-Contract/blob/dev/docs/mainnet-launch-checklist.md) |
 
 The backend contract audit and mainnet contract address are **hard blockers**. The frontend flag must not be
 flipped until the backend repository confirms readiness. Both sides gate on each other; see
@@ -224,15 +224,15 @@ the backend cross-link coordination record in
 This runbook uses the feature flag system documented in [docs/feature-flags.md](feature-flags.md). Key
 references for this feature:
 
-| Item | Value |
-| --- | --- |
-| Flag name | `NEXT_PUBLIC_INSURANCE_POOL_ENABLED` |
-| Default | `false` |
-| Component gated | `src/components/InsurancePoolPanel.tsx` |
-| Route affected | `/lp` (LP Dashboard) |
-| Telemetry event | `insurance_panel_seen` (`{ is_enrolled: boolean }`) |
+| Item                    | Value                                                                                 |
+| ----------------------- | ------------------------------------------------------------------------------------- |
+| Flag name               | `NEXT_PUBLIC_INSURANCE_POOL_ENABLED`                                                  |
+| Default                 | `false`                                                                               |
+| Component gated         | `src/components/InsurancePoolPanel.tsx`                                               |
+| Route affected          | `/lp` (LP Dashboard)                                                                  |
+| Telemetry event         | `insurance_panel_seen` (`{ is_enrolled: boolean }`)                                   |
 | Current lifecycle stage | Stage 1 (introduction) — see [feature-flags.md](feature-flags.md#flag-tracking-table) |
-| Kill-switch command | `vercel env add NEXT_PUBLIC_INSURANCE_POOL_ENABLED production false && vercel --prod` |
+| Kill-switch command     | `vercel env add NEXT_PUBLIC_INSURANCE_POOL_ENABLED production false && vercel --prod` |
 
 ---
 

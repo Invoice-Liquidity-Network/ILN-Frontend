@@ -3,8 +3,8 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { Resend } from 'resend';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { routeAlert } from '@/lib/alert-routing';
-import { checkRateLimit, getClientKey } from "@/lib/rate-limit";
-import { mapWithConcurrency, postWebhook } from "@/lib/net/safe-egress";
+import { checkRateLimit, getClientKey } from '@/lib/rate-limit';
+import { mapWithConcurrency, postWebhook } from '@/lib/net/safe-egress';
 
 /**
  * Instatus incoming webhook (#937 delivery + #936 alert-routing fan-out).
@@ -32,11 +32,19 @@ const seenWebhookIds = new Map<string, number>();
 const WEBHOOK_CONCURRENCY = 5;
 const WEBHOOK_TIMEOUT_MS = 5000;
 
-function verifyWebhookSignature(rawBody: string, signature: string | null, timestamp: string | null) {
+function verifyWebhookSignature(
+  rawBody: string,
+  signature: string | null,
+  timestamp: string | null
+) {
   const secret = process.env.STATUS_WEBHOOK_SECRET;
   if (!secret || !signature || !timestamp) return false;
   const timestampMs = Number(timestamp);
-  if (!Number.isFinite(timestampMs) || Math.abs(Date.now() - timestampMs) > WEBHOOK_TIMESTAMP_TOLERANCE_MS) return false;
+  if (
+    !Number.isFinite(timestampMs) ||
+    Math.abs(Date.now() - timestampMs) > WEBHOOK_TIMESTAMP_TOLERANCE_MS
+  )
+    return false;
   const expected = createHmac('sha256', secret).update(`${timestamp}.${rawBody}`).digest('hex');
   const supplied = signature.replace(/^sha256=/, '');
   if (supplied.length !== expected.length) return false;
@@ -83,7 +91,8 @@ export async function POST(req: NextRequest) {
   }
   if (deliveryId) {
     seenWebhookIds.set(deliveryId, Date.now());
-    for (const [id, seenAt] of seenWebhookIds) if (Date.now() - seenAt > WEBHOOK_TIMESTAMP_TOLERANCE_MS) seenWebhookIds.delete(id);
+    for (const [id, seenAt] of seenWebhookIds)
+      if (Date.now() - seenAt > WEBHOOK_TIMESTAMP_TOLERANCE_MS) seenWebhookIds.delete(id);
   }
 
   let payload: InstatusWebhookPayload;
@@ -148,7 +157,6 @@ export async function POST(req: NextRequest) {
         console.error('Error emailing status subscriber:', err);
         results.failed += 1;
       }
-
     }
 
     // Webhook deliveries run with bounded concurrency and a per-request timeout,
@@ -162,13 +170,16 @@ export async function POST(req: NextRequest) {
       url: incident.url,
     };
     const deliveries = await mapWithConcurrency(webhookSubs, WEBHOOK_CONCURRENCY, (sub) =>
-      postWebhook(sub.webhook_url as string, webhookPayload, WEBHOOK_TIMEOUT_MS),
+      postWebhook(sub.webhook_url as string, webhookPayload, WEBHOOK_TIMEOUT_MS)
     );
     for (const [index, delivery] of deliveries.entries()) {
       if (delivery.ok) {
         results.webhooked += 1;
       } else {
-        console.error(`Webhook delivery failed for subscriber ${index}:`, delivery.error ?? delivery.status);
+        console.error(
+          `Webhook delivery failed for subscriber ${index}:`,
+          delivery.error ?? delivery.status
+        );
         results.failed += 1;
       }
     }

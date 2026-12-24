@@ -16,7 +16,7 @@
 
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import LPDashboard from '../LPDashboard';
 
 // ─── Stable mock handles ─────────────────────────────────────────────────────
@@ -28,20 +28,29 @@ const getTokenAllowance = vi.fn();
 const buildApproveTokenTransaction = vi.fn();
 const fundInvoice = vi.fn();
 const submitSignedTransaction = vi.fn();
+const getFeeTiers = vi.fn();
+const getMinPayerReputation = vi.fn();
+const getPayerScore = vi.fn();
 
 // ─── Module mocks ─────────────────────────────────────────────────────────────
 
-vi.mock('../../hooks/useInvoices', () => ({
+vi.mock('@/hooks/queries', () => ({
   useInvoices: vi.fn(),
   useFundInvoice: vi.fn(() => ({
-    mutate: vi.fn((_id, { onSuccess: _onSuccess, onError: _onError }) => {
-      // Manual trigger for testing
-    }),
+    mutate: vi.fn(),
     isPending: false,
   })),
 }));
 
-import { useInvoices } from '@/hooks/useInvoices';
+import { useInvoices } from '@/hooks/queries';
+
+vi.mock('@/hooks/usePayerScores', () => ({
+  usePayerScores: () => ({
+    scores: new Map(),
+    risks: new Map(),
+    loading: false,
+  }),
+}));
 
 vi.mock('@stellar/freighter-api', () => ({
   isConnected: vi.fn().mockResolvedValue(false),
@@ -53,7 +62,7 @@ vi.mock('@stellar/freighter-api', () => ({
 
 vi.mock('../../context/WalletContext', () => ({
   useWallet: () => ({
-    address: 'GCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC6',
+    address: 'GDH4NPGHGUTWQV55OKVVZNVUZ6FG6BDFGVWKJODUJPQGJTMAAGCI3KI6',
     // useTransaction().execute short-circuits unless the wallet reports connected.
     isConnected: true,
     connect: vi.fn(),
@@ -67,6 +76,11 @@ vi.mock('../../context/ToastContext', () => ({
 
 vi.mock('../../utils/soroban', () => ({
   getInsurancePoolInfo: vi.fn(async () => null),
+  getInsurancePoolHealth: vi.fn(async () => null),
+  getLPInsuranceStatus: vi.fn(async () => null),
+  claimDefault: vi.fn(async () => ({})),
+  claimInsurance: vi.fn(async () => ({})),
+  depositPremium: vi.fn(async () => ({})),
   isEnrolledInInsurance: vi.fn(async () => false),
   getAllInvoices: (...args: unknown[]) => getAllInvoices(...args),
   getTokenAllowance: (...args: unknown[]) => getTokenAllowance(...args),
@@ -76,6 +90,14 @@ vi.mock('../../utils/soroban', () => ({
   preflightInvoiceState: vi.fn(async (inv: unknown) => inv),
   submitSignedTransaction: (...args: unknown[]) => submitSignedTransaction(...args),
   getPayerScoresBatch: vi.fn().mockResolvedValue(new Map()),
+  getFeeTiers: (...args: unknown[]) => getFeeTiers(...args),
+  getMinPayerReputation: (...args: unknown[]) => getMinPayerReputation(...args),
+  getPayerScore: (...args: unknown[]) => getPayerScore(...args),
+  TransactionTimeoutError: class TransactionTimeoutError extends Error {},
+}));
+
+vi.mock('@/utils/governance', () => ({
+  fetchProtocolParameters: vi.fn().mockResolvedValue({ feeRateBps: 50 }),
 }));
 
 // The returned objects must keep a stable identity across renders: the modal's
@@ -135,6 +157,16 @@ describe('FundConfirmModal (via LPDashboard)', () => {
     buildApproveTokenTransaction.mockReset();
     fundInvoice.mockReset();
     submitSignedTransaction.mockReset();
+    getFeeTiers.mockReset();
+    getFeeTiers.mockResolvedValue([]);
+    getMinPayerReputation.mockReset();
+    getMinPayerReputation.mockResolvedValue(0);
+    getPayerScore.mockReset();
+    getPayerScore.mockResolvedValue({ score: 80, settled_on_time: 0, defaults: 0 });
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   // ── Yield calculation display ─────────────────────────────────────────────
@@ -202,7 +234,10 @@ describe('FundConfirmModal (via LPDashboard)', () => {
 
       render(<LPDashboard />);
       fireEvent.click(await screen.findByRole('button', { name: 'Fund' }));
-      fireEvent.click(await screen.findByRole('button', { name: 'Fund Invoice' }));
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Fund Invoice' })).toBeEnabled()
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Fund Invoice' }));
 
       await waitFor(() => expect(fundInvoice).toHaveBeenCalledTimes(1));
       expect(fundInvoice).toHaveBeenCalledWith(
@@ -221,7 +256,10 @@ describe('FundConfirmModal (via LPDashboard)', () => {
 
       render(<LPDashboard />);
       fireEvent.click(await screen.findByRole('button', { name: 'Fund' }));
-      fireEvent.click(await screen.findByRole('button', { name: 'Fund Invoice' }));
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Fund Invoice' })).toBeEnabled()
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Fund Invoice' }));
 
       await waitFor(() =>
         expect(updateToast).toHaveBeenCalledWith(
@@ -236,17 +274,69 @@ describe('FundConfirmModal (via LPDashboard)', () => {
 
       render(<LPDashboard />);
       fireEvent.click(await screen.findByRole('button', { name: 'Fund' }));
-      fireEvent.click(await screen.findByRole('button', { name: 'Fund Invoice' }));
-
-      // useTransaction surfaces the contract error in a toast; the modal now
-      // shows the error returned directly from execute (no stale state).
       await waitFor(() =>
-        expect(updateToast).toHaveBeenCalledWith(
-          'toast-id',
-          expect.objectContaining({ type: 'error' })
+        expect(screen.getByRole('button', { name: 'Fund Invoice' })).toBeEnabled()
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Fund Invoice' }));
+
+      expect(
+        await screen.findByText('Insufficient balance to complete the contract operation.')
+      ).toBeInTheDocument();
+    });
+
+    it('disables funding when the fee cannot be read', async () => {
+      getFeeTiers.mockRejectedValueOnce(new Error('rpc down'));
+
+      render(<LPDashboard />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Fund' }));
+
+      expect(
+        await screen.findByText('Fee information unavailable — try again')
+      ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Fund Invoice' })).toBeDisabled();
+    });
+
+    it('disables funding when the payer score is below the minimum', async () => {
+      getMinPayerReputation.mockResolvedValueOnce(90);
+      getPayerScore.mockResolvedValueOnce({ score: 10, settled_on_time: 0, defaults: 0 });
+
+      render(<LPDashboard />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Fund' }));
+
+      expect(await screen.findByText(/below the minimum required/i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Fund Invoice' })).toBeDisabled();
+    });
+
+    it('hides the oracle toggle when the feature flag is off', async () => {
+      render(<LPDashboard />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Fund' }));
+
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Fund Invoice' })).toBeEnabled()
+      );
+      expect(screen.queryByLabelText('Require oracle-verified payer')).not.toBeInTheDocument();
+    });
+
+    it('sends require_oracle_verification true when the toggle is enabled', async () => {
+      vi.stubEnv('NEXT_PUBLIC_ORACLE_ENABLED', 'true');
+      fundInvoice.mockResolvedValue('fund-tx-xdr');
+      submitSignedTransaction.mockResolvedValue({ txHash: 'fund-hash' });
+
+      render(<LPDashboard />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Fund' }));
+      const toggle = await screen.findByLabelText('Require oracle-verified payer');
+      fireEvent.click(toggle);
+      const fundButton = await screen.findByRole('button', { name: 'Fund Invoice' });
+      await waitFor(() => expect(fundButton).toBeEnabled());
+      fireEvent.click(fundButton);
+
+      await waitFor(() =>
+        expect(fundInvoice).toHaveBeenCalledWith(
+          expect.any(String),
+          mockInvoice.id,
+          expect.objectContaining({ requireOracleVerification: true })
         )
       );
-      expect(await screen.findByText('Insufficient balance to complete the contract operation.')).toBeInTheDocument();
     });
   });
 
@@ -359,7 +449,7 @@ describe('FundConfirmModal (via LPDashboard)', () => {
       expect(screen.getByRole('button', { name: 'Fund Invoice' })).toBeEnabled();
     });
 
-    // Derives correct discount yield on invoice #7 (discount_rate 500 = 5%)
-    expect(screen.getByText(/5\.00%/i)).toBeInTheDocument();
+    // Derives correct discount yield on invoice #7 (discount_rate 300 = 3%)
+    expect(screen.getAllByText(/3\.00%/i)[0]).toBeInTheDocument();
   });
 });

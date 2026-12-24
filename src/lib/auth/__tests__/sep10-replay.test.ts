@@ -49,11 +49,9 @@ vi.mock('@supabase/supabase-js', () => ({
   createClient: () => ({ from: () => makeQuery() }),
 }));
 
-const {
-  buildSEP10Challenge,
-  getSEP10Configuration,
-  verifySEP10Challenge,
-} = await import('../sep10');
+const { buildSEP10Challenge, getSEP10Configuration, verifySEP10Challenge } = await import(
+  '../sep10'
+);
 const { consumeSEP10Challenge } = await import('../challengeStore');
 const { AuthenticationError } = await import('../errors');
 
@@ -116,9 +114,16 @@ afterEach(() => {
 describe('SEP-10 challenge verification (#1334)', () => {
   it('accepts a challenge signed by the wallet and returns its hash and expiry', () => {
     const config = getSEP10Configuration();
-    const { challenge, transactionHash, expiresAt } = buildSEP10Challenge(walletKey.publicKey(), config);
+    const { challenge, transactionHash, expiresAt } = buildSEP10Challenge(
+      walletKey.publicKey(),
+      config
+    );
 
-    const result = verifySEP10Challenge(signWith(challenge, walletKey), walletKey.publicKey(), config);
+    const result = verifySEP10Challenge(
+      signWith(challenge, walletKey),
+      walletKey.publicKey(),
+      config
+    );
 
     expect(result.transactionHash).toBe(transactionHash);
     expect(result.expiresAt).toBe(expiresAt);

@@ -21,7 +21,7 @@ function invoice(overrides: Partial<any> = {}) {
 
 const addToastMock = vi.fn(() => 'toast-id');
 const updateToastMock = vi.fn();
-const executeMock = vi.fn(async () => 'tx-hash-123');
+const executeMock = vi.fn(async () => ({ ok: true, result: 'tx-hash-123' }));
 const cancelInvoiceMock = vi.fn(async () => ({ tx: 'unsigned-xdr' }));
 const getInvoiceMock = vi.fn(async () => invoice());
 
@@ -45,7 +45,7 @@ describe('CancelInvoiceButton', () => {
     addToastMock.mockClear();
     updateToastMock.mockClear();
     executeMock.mockReset();
-    executeMock.mockResolvedValue('tx-hash-123');
+    executeMock.mockResolvedValue({ ok: true, result: 'tx-hash-123' });
     cancelInvoiceMock.mockReset();
     cancelInvoiceMock.mockResolvedValue({ tx: 'unsigned-xdr' });
     getInvoiceMock.mockReset();
@@ -130,7 +130,7 @@ describe('CancelInvoiceButton', () => {
   });
 
   it('shows an error toast and keeps the dialog open when the transaction is not submitted', async () => {
-    executeMock.mockResolvedValue(null);
+    executeMock.mockResolvedValue({ ok: false, error: 'Transaction was not submitted.' });
     render(<CancelInvoiceButton invoice={invoice()} walletAddress={WALLET} />);
 
     fireEvent.click(screen.getByText('Cancel Invoice'));
@@ -165,7 +165,7 @@ describe('CancelInvoiceButton', () => {
   });
 
   it('disables the dialog buttons while cancelling', async () => {
-    let resolveExecute: (value: string) => void;
+    let resolveExecute: (value: { ok: true; result: string }) => void;
     executeMock.mockReturnValue(
       new Promise((resolve) => {
         resolveExecute = resolve;
@@ -182,7 +182,7 @@ describe('CancelInvoiceButton', () => {
     expect(screen.getByText('Go back')).toBeDisabled();
     expect(screen.getByText('Cancelling...').closest('button')).toBeDisabled();
 
-    resolveExecute!('tx-hash-999');
+    resolveExecute!({ ok: true, result: 'tx-hash-999' });
     await waitFor(() => {
       expect(screen.queryByText('Are you sure? This cannot be undone.')).not.toBeInTheDocument();
     });

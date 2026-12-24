@@ -1,7 +1,9 @@
 'use client';
 
 import { useState, useMemo } from 'react';
-import { formatAddress, formatDate, formatUSDC, calculateYield } from '@/utils/format';
+import { formatAddress, formatUSDC, calculateYield } from '@/utils/format';
+import { formatTokenAmount } from '@/utils/formatTokenAmount';
+import { calculateCapitalBreakdown } from '@/utils/lp-capital-accounting';
 import type { Invoice } from '@/utils/soroban';
 import type { ApprovedToken } from '@/hooks/useApprovedTokens';
 import type { TokenBalanceMap } from '@/hooks/useBalances';
@@ -54,6 +56,8 @@ export default function LPPortfolio({
   onTransfer,
   isEnrolledInInsurance,
   walletAddress,
+  walletBalances,
+  walletBalanceStatus = 'not-connected',
 }: LPPortfolioProps) {
   // One allocation is read at a time, on demand, instead of one RPC call per row.
   const [allocationFor, setAllocationFor] = useState<Invoice | null>(null);
@@ -98,6 +102,11 @@ export default function LPPortfolio({
   const totalYieldEarned = invoices
     .filter((invoice) => invoice.status === 'Paid')
     .reduce((total, invoice) => total + calculateYield(invoice.amount, invoice.discount_rate), 0n);
+
+  const capitalBreakdown = calculateCapitalBreakdown(invoices);
+  const unitToken = defaultToken ??
+    tokenMap.values().next().value ?? { symbol: 'USDC', decimals: 7 };
+  const walletBalanceEntries = walletBalances ? Array.from(walletBalances.entries()) : [];
 
   const columns: ColumnDefinition<Invoice>[] = [
     {
@@ -220,6 +229,64 @@ export default function LPPortfolio({
 
   return (
     <div className="space-y-6 p-6">
+      {/* Capital Breakdown */}
+      <div
+        className="rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-4"
+        data-testid="lp-capital-breakdown"
+      >
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+          <div>
+            <p className="text-xs text-on-surface-variant">Committed capital</p>
+            <p className="font-bold text-on-surface" data-testid="lp-capital-committed">
+              {formatTokenAmount(capitalBreakdown.committedCapital, unitToken)}
+            </p>
+          </div>
+          <div>
+            <p className="text-xs text-on-surface-variant">Outstanding obligations</p>
+            <p className="font-bold text-on-surface" data-testid="lp-capital-outstanding">
+              {formatTokenAmount(capitalBreakdown.outstandingObligations, unitToken)}
+            </p>
+          </div>
+          <div>
+            <p className="text-xs text-on-surface-variant">Settled capital</p>
+            <p className="font-bold text-on-surface" data-testid="lp-capital-settled">
+              {formatTokenAmount(capitalBreakdown.settledCapital, unitToken)}
+            </p>
+          </div>
+          <div>
+            <p className="text-xs text-on-surface-variant">Withdrawable capital</p>
+            <p
+              className="text-xs text-on-surface-variant"
+              data-testid="lp-capital-withdrawable"
+              data-status="unavailable"
+            >
+              Unavailable — no on-chain withdrawal/claimable-balance read is implemented.
+            </p>
+          </div>
+        </div>
+        <div className="mt-3 border-t border-outline-variant/10 pt-3">
+          <p className="text-xs text-on-surface-variant">Wallet balances</p>
+          <div data-testid="lp-capital-wallet" data-status={walletBalanceStatus}>
+            {walletBalanceStatus === 'not-connected'
+              ? 'Connect a wallet to view balances.'
+              : walletBalanceStatus === 'loading'
+                ? 'Loading wallet balances…'
+                : walletBalanceStatus === 'unavailable'
+                  ? 'Wallet balance unavailable'
+                  : walletBalanceEntries.length === 0
+                    ? 'No token balances available'
+                    : walletBalanceEntries
+                        .map(([tokenId, balance]) =>
+                          formatTokenAmount(
+                            balance,
+                            tokenMap.get(tokenId) ?? defaultToken ?? unitToken
+                          )
+                        )
+                        .join(' · ')}
+          </div>
+        </div>
+      </div>
+
       {/* Total Yield Card (Legacy) */}
       <div className="rounded-xl border border-green-200 bg-green-50 p-4">
         <p className="text-xs font-semibold uppercase tracking-wide text-green-700">

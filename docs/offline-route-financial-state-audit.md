@@ -34,14 +34,14 @@ own auth/wallet checks after navigation.
 
 ## Observable behavior
 
-| Case | Behavior |
-| --- | --- |
-| Normal offline | Heading "You're Offline"; warning note; stale-data caveat on every list item; status `Offline`. |
-| Normal online | Heading "Connection Restored"; copy instructs reloading live balances/invoice states; Continue button calls `history.back()`; status `Online`. |
-| Repeated events | `online`/`offline` listeners update `isOnline`; listeners are removed on unmount; no financial state is mutated. |
-| Unauthorized | No auth gate and no data exposure; no cached financial values are rendered. |
-| Stale | Cached financial state is explicitly labeled stale, read-only, and not confirmed; the page gives no fund/settle/confirm action. |
-| Interrupted | Browser online-event lag leaves the page showing Offline until the event arrives or a reload re-reads `navigator.onLine`; tests include a reload fallback. No transaction is triggered by the page. |
+| Case            | Behavior                                                                                                                                                                                            |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Normal offline  | Heading "You're Offline"; warning note; stale-data caveat on every list item; status `Offline`.                                                                                                     |
+| Normal online   | Heading "Connection Restored"; copy instructs reloading live balances/invoice states; Continue button calls `history.back()`; status `Online`.                                                      |
+| Repeated events | `online`/`offline` listeners update `isOnline`; listeners are removed on unmount; no financial state is mutated.                                                                                    |
+| Unauthorized    | No auth gate and no data exposure; no cached financial values are rendered.                                                                                                                         |
+| Stale           | Cached financial state is explicitly labeled stale, read-only, and not confirmed; the page gives no fund/settle/confirm action.                                                                     |
+| Interrupted     | Browser online-event lag leaves the page showing Offline until the event arrives or a reload re-reads `navigator.onLine`; tests include a reload fallback. No transaction is triggered by the page. |
 
 ## Compatibility and migration
 

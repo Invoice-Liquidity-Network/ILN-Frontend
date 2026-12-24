@@ -25,9 +25,9 @@ describe('adaptive inclusion fee (#1486)', () => {
   it('falls back to the documented default when fee stats are unavailable', () => {
     expect(pickInclusionFeeFromStats(null)).toBe(FEE_FALLBACK_STROOPS);
     expect(pickInclusionFeeFromStats({})).toBe(FEE_FALLBACK_STROOPS);
-    expect(
-      pickInclusionFeeFromStats({ sorobanInclusionFee: { p70: 'not-a-number' } })
-    ).toBe(FEE_FALLBACK_STROOPS);
+    expect(pickInclusionFeeFromStats({ sorobanInclusionFee: { p70: 'not-a-number' } })).toBe(
+      FEE_FALLBACK_STROOPS
+    );
   });
 
   it('formats stroops as XLM for the transaction preview', () => {

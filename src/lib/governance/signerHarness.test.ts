@@ -8,4 +8,3 @@ describe('governance signer harness', () => {
     expect(() => assertSignedGovernanceResult('unsigned:123')).toThrow(/fabricated/);
   });
 });
-

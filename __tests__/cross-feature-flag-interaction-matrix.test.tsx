@@ -20,7 +20,12 @@ import InsurancePoolPanel from '../src/components/InsurancePoolPanel';
 
 vi.mock('../src/hooks/useInvoiceNft', () => ({
   useInvoiceNft: vi.fn(() => ({
-    state: { status: 'minted', tokenId: 42n, metadata: { name: 'Test NFT', image: null } },
+    state: {
+      status: 'minted',
+      tokenId: 42n,
+      metadata: { name: 'Test NFT', image: null },
+      transfers: [],
+    },
     loading: false,
     reload: vi.fn(),
   })),
@@ -114,9 +119,7 @@ describe('Cross-feature-flag interaction matrix', () => {
 
     it('enabling one flag does not cause another disabled flag to render', () => {
       render(<OracleBadge verified={true} />);
-      render(
-        <InvoiceNftCard invoiceId={1n} invoiceStatus="Pending" walletAddress={null} />
-      );
+      render(<InvoiceNftCard invoiceId={1n} invoiceStatus="Pending" walletAddress={null} />);
       render(<InsurancePoolPanel />);
 
       if (!combo.oracle) {

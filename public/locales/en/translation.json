@@ -372,7 +372,13 @@
       "fundedTitle": "Invoice funded successfully!",
       "fundedMessage": "Your funding transaction is confirmed.",
       "allowanceFailed": "Failed to fetch token allowance.",
-      "verifyFailed": "Failed to verify invoice state."
+      "verifyFailed": "Failed to verify invoice state.",
+      "feeUnavailable": "Fee information unavailable — try again",
+      "feeTier": "Protocol fee ({{bps}} bps, tier ≥ {{min}}):",
+      "netYieldAfterFee": "Net yield after protocol fee:",
+      "payerBelowMinimum": "Payer reputation ({{score}}) is below the minimum required ({{min}}).",
+      "payerMinimum": "(minimum {{min}})",
+      "oracleToggle": "Require oracle-verified payer"
     },
     "pay": {
       "documentTitle": "Invoice #{{id}}",

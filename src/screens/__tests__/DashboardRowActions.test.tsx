@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DashboardPage from '../Dashboard';
 import { useWallet } from '@/context/WalletContext';
 import { useToast } from '@/context/ToastContext';
-import { useInvoices } from '@/hooks/useInvoices';
+import { useInvoices } from '@/hooks/queries';
 
 vi.mock('@/context/WalletContext', () => ({ useWallet: vi.fn() }));
 
@@ -21,11 +21,19 @@ vi.mock('@/context/NotificationContext', () => ({
 }));
 
 vi.mock('@/context/ToastContext', () => ({ useToast: vi.fn() }));
-vi.mock('@/hooks/useInvoices', () => ({ useInvoices: vi.fn() }));
-vi.mock('@/utils/soroban', () => ({
-  cancelInvoice: vi.fn(),
-  submitSignedTransaction: vi.fn(),
-}));
+vi.mock('@/hooks/queries', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/hooks/queries')>();
+  return { ...actual, useInvoices: vi.fn() };
+});
+vi.mock('@/utils/soroban', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/utils/soroban')>();
+  return {
+    ...actual,
+    getAllInvoices: vi.fn(),
+    cancelInvoice: vi.fn(),
+    submitSignedTransaction: vi.fn(),
+  };
+});
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
 vi.mock('@/components/InvoiceQRModal', () => ({

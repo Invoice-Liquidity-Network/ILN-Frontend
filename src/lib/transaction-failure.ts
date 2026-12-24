@@ -49,19 +49,37 @@ export function classifyTransactionFailure(error: unknown): TransactionFailureKi
   const text = messageOf(error).toLowerCase();
   if (!text) return 'unknown';
 
-  if (/user (rejected|declined|denied|cancel)|rejected by user|declined by user|denied by user|cancel(l)?ed by user|request cancel/.test(text)) {
+  if (
+    /user (rejected|declined|denied|cancel)|rejected by user|declined by user|denied by user|cancel(l)?ed by user|request cancel/.test(
+      text
+    )
+  ) {
     return 'user_cancelled';
   }
-  if (/wallet[^a-z]*(signing[^a-z]*)?(timed?\s*out|timeout)|signing[^a-z]*(timed?\s*out|timeout)|sign(ing)?\s+request\s+timed/.test(text)) {
+  if (
+    /wallet[^a-z]*(signing[^a-z]*)?(timed?\s*out|timeout)|signing[^a-z]*(timed?\s*out|timeout)|sign(ing)?\s+request\s+timed/.test(
+      text
+    )
+  ) {
     return 'wallet_timeout';
   }
-  if (/(rpc|horizon|network request|getTransaction).*(timed?\s*out|timeout)|etimedout/i.test(text)) {
+  if (
+    /(rpc|horizon|network request|getTransaction).*(timed?\s*out|timeout)|etimedout/i.test(text)
+  ) {
     return 'rpc_timeout';
   }
-  if (/tx_bad_seq|tx_insufficient|tx_bad_auth|tx_too_late|tx_too_early|tx_failed_before|submission|sendtransaction|rejected by network/.test(text)) {
+  if (
+    /tx_bad_seq|tx_insufficient|tx_bad_auth|tx_too_late|tx_too_early|tx_failed_before|submission|sendtransaction|rejected by network/.test(
+      text
+    )
+  ) {
     return 'submission_rejected';
   }
-  if (/on[- ]chain|tx_failed|contract (trap|panic)|execution failed|operation.*failed|host invocation failed/.test(text)) {
+  if (
+    /on[- ]chain|tx_failed|contract (trap|panic)|execution failed|operation.*failed|host invocation failed/.test(
+      text
+    )
+  ) {
     return 'on_chain_failed';
   }
   return 'unknown';
@@ -80,7 +98,8 @@ const DESCRIPTIONS: Record<TransactionFailureKind, Omit<TransactionFailureDescri
   },
   submission_rejected: {
     message: 'The network rejected the transaction before it ran.',
-    remediation: 'Nothing changed on the ledger. Refresh the page to reload account state, then try again.',
+    remediation:
+      'Nothing changed on the ledger. Refresh the page to reload account state, then try again.',
     retryable: true,
   },
   rpc_timeout: {
@@ -90,7 +109,8 @@ const DESCRIPTIONS: Record<TransactionFailureKind, Omit<TransactionFailureDescri
   },
   on_chain_failed: {
     message: 'The transaction was included on the ledger, but it failed.',
-    remediation: 'Review the transaction details. Retrying will usually fail the same way until the cause is fixed.',
+    remediation:
+      'Review the transaction details. Retrying will usually fail the same way until the cause is fixed.',
     retryable: false,
   },
   unknown: {

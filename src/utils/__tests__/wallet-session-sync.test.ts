@@ -20,8 +20,15 @@ describe('wallet-session-sync (#1294)', () => {
   beforeEach(() => localStorage.clear());
 
   it('round-trips a published session snapshot', () => {
-    expect(publishWalletSession(snapshot, 'this-tab')).toMatchObject(snapshot);
-    expect(readWalletSession()).toMatchObject(snapshot);
+    const published = publishWalletSession(snapshot, 'this-tab');
+    expect(published).toMatchObject({
+      address: snapshot.address,
+      provider: snapshot.provider,
+      network: snapshot.network,
+      tabId: 'this-tab',
+    });
+    expect(published?.updatedAt).toBeGreaterThanOrEqual(snapshot.updatedAt);
+    expect(readWalletSession()).toEqual(published);
     expect(localStorage.getItem(WALLET_SESSION_STORAGE_KEY)).toContain('this-tab');
   });
 

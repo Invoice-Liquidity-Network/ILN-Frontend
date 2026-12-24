@@ -10,7 +10,7 @@
  */
 
 import { sep10Session } from '@/lib/sep10Session';
-import { nativeToScVal, rpc } from '@stellar/stellar-sdk';
+import { nativeToScVal, rpc, SorobanDataBuilder } from '@stellar/stellar-sdk';
 import { vi } from 'vitest';
 import { MOCK_PROPOSALS } from '../../governance';
 
@@ -36,7 +36,7 @@ export function stubDefaultVotingPower(power = 1250n): void {
       const method = getInvokedMethod(tx);
       if (method === 'get_voting_power') {
         return {
-          transactionData: {},
+          transactionData: new SorobanDataBuilder(),
           minResourceFee: '100',
           events: [],
           latestLedger: 1,
@@ -47,7 +47,7 @@ export function stubDefaultVotingPower(power = 1250n): void {
       }
       if (method === 'list_proposals') {
         return {
-          transactionData: {},
+          transactionData: new SorobanDataBuilder(),
           minResourceFee: '100',
           events: [],
           latestLedger: 1,
@@ -60,15 +60,15 @@ export function stubDefaultVotingPower(power = 1250n): void {
                 id: p.id,
                 title: p.title,
                 description: p.description,
-                type: p.type,
-                status: p.status,
-                proposer: p.proposer,
-                created_at: p.createdAt,
-                voting_starts_at: p.votingStartsAt,
-                voting_ends_at: p.votingEndsAt,
-                votes_for: p.votesFor,
-                votes_against: p.votesAgainst,
-                quorum_required: p.quorumRequired,
+                action_type: { UpdateFeeRate: [30] },
+                status: { [p.status]: [] },
+                proposer: 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF',
+                created_at: BigInt(p.createdAt),
+                voting_starts_at: BigInt(p.votingStartsAt),
+                voting_ends_at: BigInt(p.votingEndsAt),
+                votes_for: BigInt(p.votesFor),
+                votes_against: BigInt(p.votesAgainst),
+                quorum_required: BigInt(p.quorumRequired),
               }))
             ),
           },

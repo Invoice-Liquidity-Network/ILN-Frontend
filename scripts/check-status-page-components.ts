@@ -1,10 +1,11 @@
 #!/usr/bin/env tsx
+/* eslint-disable no-console -- CLI script: stdout is its interface. */
 import { getProtocolStatus } from '../src/utils/soroban';
 import { reportComponentStatus } from '../src/lib/instatus';
 import { routeAlert } from '../src/lib/alert-routing';
 
 export interface ComponentCheckResult {
-  component: 'smart-contracts' | 'web-app' | 'indexer' | 'stellar-rpc';
+  component: 'smart-contracts' | 'web-app' | 'api-indexer' | 'stellar-rpc';
   componentId?: string;
   passed: boolean;
   message: string;
@@ -81,7 +82,7 @@ export async function checkIndexerComponent(): Promise<ComponentCheckResult> {
   const componentId = process.env.INSTATUS_INDEXER_COMPONENT_ID;
   if (process.env.INDEXER_MANUAL_OVERRIDE === 'true') {
     return {
-      component: 'indexer',
+      component: 'api-indexer',
       componentId,
       passed: true,
       message: 'INDEXER_MANUAL_OVERRIDE is active; skipping automated check.',
@@ -89,12 +90,15 @@ export async function checkIndexerComponent(): Promise<ComponentCheckResult> {
     };
   }
 
-  const indexerUrl = process.env.NEXT_PUBLIC_INDEXER_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || 'http://localhost:3000/api/status';
+  const indexerUrl =
+    process.env.NEXT_PUBLIC_INDEXER_URL ||
+    process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    'http://localhost:3000/api/status';
   try {
     const res = await fetch(indexerUrl, { method: 'GET' });
     const passed = res.ok || res.status < 500;
     return {
-      component: 'indexer',
+      component: 'api-indexer',
       componentId,
       passed,
       message: passed
@@ -103,7 +107,7 @@ export async function checkIndexerComponent(): Promise<ComponentCheckResult> {
     };
   } catch (error: any) {
     return {
-      component: 'indexer',
+      component: 'api-indexer',
       componentId,
       passed: false,
       message: `API / Indexer health check failed: ${error.message || error}`,
@@ -182,7 +186,9 @@ export async function main() {
         console.log(`Instatus report for ${check.component} OK`);
       }
     } else {
-      console.log(`[${check.component}] Component ID not set in env. Status: ${check.passed ? 'PASS' : 'FAIL'} (${check.message})`);
+      console.log(
+        `[${check.component}] Component ID not set in env. Status: ${check.passed ? 'PASS' : 'FAIL'} (${check.message})`
+      );
     }
 
     if (!check.passed) {

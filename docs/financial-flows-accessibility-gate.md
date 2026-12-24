@@ -54,13 +54,13 @@ payer on a payable invoice, and submission still requires a connected wallet.
 
 ## Observable behavior
 
-| Case | Behavior |
-| --- | --- |
-| Normal | Visible labels/roles identify controls; errors are announced; dialogs expose names and modal semantics; focus enters dialogs and returns to the trigger after Escape. |
-| Repeated | Reopening a dialog resets focus inside; repeated filter changes keep exactly one pressed tab; repeated form blurs keep a single associated error region. |
-| Unauthorized | Role-gated actions are absent for mismatched wallets; gate does not replace component authorization checks. |
-| Stale | Invoice status updates are in a live region; existing replay/session guards remain in transaction hooks. |
-| Interrupted | Escape closes settlement/funding dialogs without submitting; PayerSettlementModal ignores Escape while `submitting`, and MarkPaid ignores Escape while `isPaying`. |
+| Case         | Behavior                                                                                                                                                              |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Normal       | Visible labels/roles identify controls; errors are announced; dialogs expose names and modal semantics; focus enters dialogs and returns to the trigger after Escape. |
+| Repeated     | Reopening a dialog resets focus inside; repeated filter changes keep exactly one pressed tab; repeated form blurs keep a single associated error region.              |
+| Unauthorized | Role-gated actions are absent for mismatched wallets; gate does not replace component authorization checks.                                                           |
+| Stale        | Invoice status updates are in a live region; existing replay/session guards remain in transaction hooks.                                                              |
+| Interrupted  | Escape closes settlement/funding dialogs without submitting; PayerSettlementModal ignores Escape while `submitting`, and MarkPaid ignores Escape while `isPaying`.    |
 
 ## Compatibility and migration
 

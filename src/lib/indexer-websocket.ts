@@ -90,7 +90,7 @@ export function connectIndexerWebSocket(options: IndexerWebSocketOptions): Index
       socket.onopen = () => {
         if (closed || ws !== socket) return;
         attempt = 0;
-        console.log('[IndexerWebSocket] Connected successfully');
+        console.warn('[IndexerWebSocket] Connected successfully');
         options.onStatusChange?.('connected');
         flushBuffer();
       };
@@ -124,7 +124,7 @@ export function connectIndexerWebSocket(options: IndexerWebSocketOptions): Index
 
       socket.onclose = (event: CloseEvent) => {
         if (ws !== socket) return;
-        console.log('[IndexerWebSocket] Connection closed:', event?.code);
+        console.warn('[IndexerWebSocket] Connection closed:', event?.code);
         ws = null;
         if (!closed) {
           scheduleReconnect();

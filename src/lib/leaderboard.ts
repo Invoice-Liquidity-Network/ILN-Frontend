@@ -161,7 +161,13 @@ function aggregateLeaderboardEvents(events: LeaderboardEvent[]): {
 } {
   const byAddress = new Map<
     string,
-    { address: string; totalVolume: number; eventCount: number; yieldEarned: number; lastLedger: number }
+    {
+      address: string;
+      totalVolume: number;
+      eventCount: number;
+      yieldEarned: number;
+      lastLedger: number;
+    }
   >();
   let lastIndexedLedger: number | null = null;
 

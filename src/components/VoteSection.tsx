@@ -57,6 +57,7 @@ function VoteButton({
       `}
     >
       <span
+        aria-hidden="true"
         className="material-symbols-outlined text-[20px]"
         style={selected ? { fontVariationSettings: "'FILL' 1" } : undefined}
       >
@@ -117,6 +118,7 @@ export default function VoteSection({
       if (e.key !== 'Enter') return;
       if (!dialogRef.current?.contains(document.activeElement)) return;
 
+      e.preventDefault();
       onVote(pendingVote);
       setPendingVote(null);
     };
@@ -254,6 +256,7 @@ export default function VoteSection({
                 <span className="text-sm text-on-surface-variant">Your selection:</span>
                 <div className="mt-2 flex items-center gap-2">
                   <span
+                    aria-hidden="true"
                     className="material-symbols-outlined text-[20px]"
                     style={{ fontVariationSettings: "'FILL' 1" }}
                   >

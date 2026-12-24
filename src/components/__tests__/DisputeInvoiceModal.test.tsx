@@ -86,7 +86,7 @@ describe('DisputeInvoiceModal', () => {
   it('hashes evidence before submission', async () => {
     mockDisputeInvoice.mockResolvedValue('tx-xdr');
     mockHashEvidence.mockResolvedValue('hashed-evidence');
-    mockExecute.mockResolvedValue('tx-hash');
+    mockExecute.mockResolvedValue({ ok: true, result: 'tx-hash' });
 
     render(<DisputeInvoiceModal invoice={mockInvoice} onClose={vi.fn()} onSuccess={vi.fn()} />);
 
@@ -106,7 +106,7 @@ describe('DisputeInvoiceModal', () => {
   it('calls disputeInvoice contract function', async () => {
     mockDisputeInvoice.mockResolvedValue('tx-xdr');
     mockHashEvidence.mockResolvedValue('hashed-evidence');
-    mockExecute.mockResolvedValue('tx-hash');
+    mockExecute.mockResolvedValue({ ok: true, result: 'tx-hash' });
 
     render(<DisputeInvoiceModal invoice={mockInvoice} onClose={vi.fn()} onSuccess={vi.fn()} />);
 
@@ -128,7 +128,7 @@ describe('DisputeInvoiceModal', () => {
     const onSuccess = vi.fn();
     mockDisputeInvoice.mockResolvedValue('tx-xdr');
     mockHashEvidence.mockResolvedValue('hashed-evidence');
-    mockExecute.mockResolvedValue('tx-hash');
+    mockExecute.mockResolvedValue({ ok: true, result: 'tx-hash' });
 
     render(<DisputeInvoiceModal invoice={mockInvoice} onClose={onClose} onSuccess={onSuccess} />);
 

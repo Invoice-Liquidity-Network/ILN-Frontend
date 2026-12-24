@@ -4,7 +4,6 @@ import {
   nativeToScVal,
   scValToNative,
   TransactionBuilder,
-  Transaction,
   Account,
   BASE_FEE,
   Operation,
@@ -29,7 +28,6 @@ import {
   type GovernanceMutationMethod,
   type GovernanceSubmissionStage,
 } from '@/lib/governance-tx';
-import { recordPendingTransaction, removePendingTransaction } from '@/lib/pending-transactions';
 import { isCancellationError } from '@/lib/transaction-lifecycle';
 import { getConfiguredStellarNetwork, networksMatch } from '@/utils/network';
 import { sep10Session } from '@/lib/sep10Session';
@@ -121,7 +119,9 @@ const NETWORK_PASSPHRASES = {
 
 function assertGovernanceConfiguration(): string {
   if (!GOVERNANCE_CONTRACT_ID.trim()) {
-    throw new Error('Governance contract is not configured. Set NEXT_PUBLIC_GOVERNANCE_CONTRACT_ID.');
+    throw new Error(
+      'Governance contract is not configured. Set NEXT_PUBLIC_GOVERNANCE_CONTRACT_ID.'
+    );
   }
   if (!GOVERNANCE_CONTRACT_ID.startsWith('C')) {
     throw new Error('Governance contract ID must be a Stellar contract address.');
@@ -148,7 +148,9 @@ function assertGovernanceConfiguration(): string {
       (configuredNetwork === 'testnet' && /mainnet|public/.test(rpcUrl)) ||
       (publicNetwork && /testnet|futurenet/.test(rpcUrl))
     ) {
-      throw new Error(`Governance RPC endpoint does not match the configured ${configuredNetwork} network.`);
+      throw new Error(
+        `Governance RPC endpoint does not match the configured ${configuredNetwork} network.`
+      );
     }
     return GOVERNANCE_CONTRACT_ID;
   }
@@ -157,18 +159,6 @@ function assertGovernanceConfiguration(): string {
     throw new Error(`Unsupported governance network configuration: ${STELLAR_NETWORK}.`);
   }
   return GOVERNANCE_CONTRACT_ID;
-}
-
-function getGovernanceAccount(address: string): Account {
-  if (!address.startsWith('G')) {
-    throw new Error('A valid Stellar wallet address is required for governance transactions.');
-  }
-  try {
-    Address.fromString(address);
-  } catch {
-    throw new Error('The governance signer address is not a valid Stellar account address.');
-  }
-  return new Account(address, '0');
 }
 
 function buildGovernanceReadTransaction(method: string, params: xdr.ScVal[] = []) {
@@ -574,7 +564,6 @@ export function formatVotingPower(power: number): string {
 
 const userVotes = new Map<string, VoteChoice>();
 const latestUserVotes = new Map<number, VoteChoice>();
-const vetoHistory: VetoRecord[] = [];
 const proposalTxHashes: Map<string, string> = new Map();
 // Confirmed creations only, keyed by proposer + payload, so a double-click
 // after confirmation returns the same on-chain result instead of re-submitting.
@@ -774,8 +763,7 @@ export function parseProposalFromNative(value: unknown): Proposal {
   const descriptionHash = native.description_hash;
   return {
     id,
-    title:
-      typeof native.title === 'string' ? native.title : `Proposal #${id}`,
+    title: typeof native.title === 'string' ? native.title : `Proposal #${id}`,
     description:
       typeof native.description === 'string'
         ? native.description
@@ -786,7 +774,9 @@ export function parseProposalFromNative(value: unknown): Proposal {
     status: parseProposalStatus(native.status),
     proposer: String(native.proposer ?? ''),
     createdAt: Number(native.created_at ?? native.createdAt ?? 0),
-    votingStartsAt: Number(native.voting_starts_at ?? native.votingStartsAt ?? native.created_at ?? 0),
+    votingStartsAt: Number(
+      native.voting_starts_at ?? native.votingStartsAt ?? native.created_at ?? 0
+    ),
     votingEndsAt: Number(native.voting_ends_at ?? native.votingEndsAt ?? native.voting_end ?? 0),
     executableAfter: native.executable_after
       ? Number(native.executable_after)
@@ -1488,7 +1478,8 @@ export async function delegateVotingPower(
     throw new GovernanceUnavailableError({
       code: 'MOCK_ACTION_BLOCKED',
       message: 'MOCK_ACTION_BLOCKED: vote delegation is not supported by the deployed contract.',
-      remediation: 'Vote delegation is disabled until its on-chain transaction path ships on iln_governance.',
+      remediation:
+        'Vote delegation is disabled until its on-chain transaction path ships on iln_governance.',
     });
   }
 

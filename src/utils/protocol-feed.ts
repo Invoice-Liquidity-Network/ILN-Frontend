@@ -11,10 +11,7 @@ export const PROTOCOL_FEED_EVENT_TYPES = [
 
 export type ProtocolFeedEventType = (typeof PROTOCOL_FEED_EVENT_TYPES)[number];
 
-export type ProtocolFeedConfirmationStatus =
-  | 'rpc_confirmed'
-  | 'wallet_submitted'
-  | 'indexer_known';
+export type ProtocolFeedConfirmationStatus = 'rpc_confirmed' | 'wallet_submitted' | 'indexer_known';
 
 export interface ProtocolFeedItem {
   id: string;
@@ -121,12 +118,12 @@ function shouldSupersedeFeedEvent(
   existing: ParsedContractEvent,
   candidate: ParsedContractEvent
 ): boolean {
-  const existingLedger = typeof existing.ledger === 'number' && Number.isFinite(existing.ledger)
-    ? existing.ledger
-    : -1;
-  const candidateLedger = typeof candidate.ledger === 'number' && Number.isFinite(candidate.ledger)
-    ? candidate.ledger
-    : -1;
+  const existingLedger =
+    typeof existing.ledger === 'number' && Number.isFinite(existing.ledger) ? existing.ledger : -1;
+  const candidateLedger =
+    typeof candidate.ledger === 'number' && Number.isFinite(candidate.ledger)
+      ? candidate.ledger
+      : -1;
 
   if (candidateLedger !== existingLedger) {
     return candidateLedger > existingLedger;
@@ -196,7 +193,11 @@ export function buildProtocolFeedItems(
     if (tsDiff !== 0) return tsDiff;
     const ledgerDiff = (b.ledger ?? 0) - (a.ledger ?? 0);
     if (ledgerDiff !== 0) return ledgerDiff;
-    return (b.invoiceId ?? 0n) > (a.invoiceId ?? 0n) ? 1 : (b.invoiceId ?? 0n) < (a.invoiceId ?? 0n) ? -1 : 0;
+    return (b.invoiceId ?? 0n) > (a.invoiceId ?? 0n)
+      ? 1
+      : (b.invoiceId ?? 0n) < (a.invoiceId ?? 0n)
+        ? -1
+        : 0;
   });
 
   const items: ProtocolFeedItem[] = [];

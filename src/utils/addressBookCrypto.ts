@@ -144,10 +144,7 @@ export async function encryptForStorage<T>(key: CryptoKey, data: T): Promise<str
  * Returns `null` if the stored string is not a valid {@link EncryptedPayload}
  * (e.g., a legacy plaintext entry — see migration note in useAddressBook).
  */
-export async function decryptFromStorage<T>(
-  key: CryptoKey,
-  stored: string
-): Promise<T | null> {
+export async function decryptFromStorage<T>(key: CryptoKey, stored: string): Promise<T | null> {
   let payload: unknown;
   try {
     payload = JSON.parse(stored);

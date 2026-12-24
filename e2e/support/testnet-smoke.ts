@@ -70,10 +70,7 @@ export function staleDeploymentMessage(routePath: string): string {
 }
 
 export interface NavigablePage {
-  goto(
-    url: string,
-    options?: { waitUntil?: 'load' | 'domcontentloaded' | 'networkidle' | 'commit' }
-  ): Promise<any>;
+  goto(url: string, options?: { waitUntil?: 'load' | 'domcontentloaded' | 'commit' }): Promise<any>;
   waitForTimeout(timeout: number): Promise<void>;
 }
 

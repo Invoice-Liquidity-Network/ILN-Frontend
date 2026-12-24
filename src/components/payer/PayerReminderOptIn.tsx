@@ -16,6 +16,7 @@ export default function PayerReminderOptIn() {
   const [saving, setSaving] = useState(false);
 
   const loadPreference = async () => {
+    if (!address) return;
     setLoading(true);
     try {
       const preference = await fetchReminderPreference(address);
@@ -111,7 +112,8 @@ export default function PayerReminderOptIn() {
 
       {savedEmail && !loading && (
         <p className="text-xs text-on-surface-variant mb-4">
-          Reminders are sent to <span className="font-mono">{savedEmail}</span>. Enter the email again to change it.
+          Reminders are sent to <span className="font-mono">{savedEmail}</span>. Enter the email
+          again to change it.
         </p>
       )}
 

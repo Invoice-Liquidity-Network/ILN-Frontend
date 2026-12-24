@@ -53,8 +53,9 @@ export const Mismatch: Story = {
     await expect(canvas.getByRole('alert')).toHaveTextContent(
       'Suspicious transaction pattern detected'
     );
-    await expect(canvas.getByText(/Expected cast_vote, but the payload calls fund_invoice/))
-      .toBeInTheDocument();
+    await expect(
+      canvas.getByText(/Expected cast_vote, but the payload calls fund_invoice/)
+    ).toBeInTheDocument();
   },
 };
 

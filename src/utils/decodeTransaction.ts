@@ -1,4 +1,4 @@
-import { xdr, TransactionBuilder, Address } from '@stellar/stellar-sdk';
+import { xdr, TransactionBuilder, Address, Transaction } from '@stellar/stellar-sdk';
 
 export interface DecodedOperation {
   contract: string | null;
@@ -151,7 +151,7 @@ export function decodeTransactionXdr(xdrBase64: string): DecodedTransaction | nu
     }
 
     const transaction = txV1.tx();
-    const sourceAccount = transaction.sourceAccount().toString();
+    const sourceAccount = tx instanceof Transaction ? tx.source : tx.feeSource;
     const fee = transaction.fee().toString();
     const operations = transaction.operations().map(decodeOperation);
 

@@ -127,7 +127,7 @@ const MockProfilePage = () => {
           <fieldset>
             <legend>Notification Preferences</legend>
             <label>
-              <input type="checkbox" defaultChecked />
+              <input type="checkbox" checked readOnly />
               Email notifications for invoice updates
             </label>
             <label>

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 /**
  * Dark-Feature Flag-Flip Smoke Tests
@@ -37,7 +37,10 @@ import { expect, test } from '@playwright/test';
  */
 
 const BASE_URL = process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:3000';
-const TARGET = process.env.DARK_FEATURE_SMOKE_TARGET ?? 'all';
+// This spec is for manually dispatched smoke runs against a flag-enabled
+// deployment. Leave TARGET empty in normal CI so these checks skip instead of
+// failing against a build where the dark features are disabled.
+const TARGET = process.env.DARK_FEATURE_SMOKE_TARGET ?? '';
 
 function shouldRun(feature: 'insurance-pool' | 'oracle-badge' | 'invoice-nft'): boolean {
   return TARGET === 'all' || TARGET === feature;
@@ -48,10 +51,7 @@ function shouldRun(feature: 'insurance-pool' | 'oracle-badge' | 'invoice-nft'): 
 /**
  * Navigate to a route and assert it loaded (status < 400, main visible).
  */
-async function loadRoute(
-  page: Parameters<Parameters<typeof test>[1]>[0],
-  path: string
-): Promise<void> {
+async function loadRoute(page: Page, path: string): Promise<void> {
   const response = await page.goto(`${BASE_URL}${path}`, { waitUntil: 'domcontentloaded' });
   expect(response?.status(), `Expected ${path} to return HTTP < 400`).toBeLessThan(400);
   await expect(page.getByRole('main').first()).toBeVisible({ timeout: 20_000 });

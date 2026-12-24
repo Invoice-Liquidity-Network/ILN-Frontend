@@ -243,7 +243,10 @@ describe('useLPSettings', () => {
     );
 
     await waitFor(() => {
-      expect(consoleError).toHaveBeenCalledWith('Failed to sync email preference to the server', failure);
+      expect(consoleError).toHaveBeenCalledWith(
+        'Failed to sync email preference to the server',
+        failure
+      );
     });
     consoleError.mockRestore();
   });
@@ -270,5 +273,18 @@ describe('useLPSettings', () => {
       minReputation: 60,
       unknownPayerPolicy: 'exclude',
     });
+  });
+
+  it('persists the requireOracleVerification preference across reloads', () => {
+    const first = renderHook(() => useLPSettings());
+    expect(first.result.current.settings.requireOracleVerification).toBe(false);
+
+    act(() => first.result.current.updateSettings({ requireOracleVerification: true }));
+    expect(JSON.parse(localStorage.getItem(SETTINGS_KEY)!)).toMatchObject({
+      requireOracleVerification: true,
+    });
+
+    const reloaded = renderHook(() => useLPSettings());
+    expect(reloaded.result.current.settings.requireOracleVerification).toBe(true);
   });
 });

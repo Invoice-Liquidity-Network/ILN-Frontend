@@ -82,9 +82,7 @@ function isValidCalendarDate(date: string): boolean {
   const day = Number(match[3]);
   const parsed = new Date(year, month - 1, day, 0, 0, 0, 0);
   return (
-    parsed.getFullYear() === year &&
-    parsed.getMonth() === month - 1 &&
-    parsed.getDate() === day
+    parsed.getFullYear() === year && parsed.getMonth() === month - 1 && parsed.getDate() === day
   );
 }
 
@@ -139,6 +137,7 @@ export default function SubmitInvoiceForm({ initialValues, prefillId }: SubmitIn
     Partial<Record<keyof InvoiceFormValues | 'wallet' | 'submit', string>>
   >({});
   const [submittedInvoiceId, setSubmittedInvoiceId] = useState<string | null>(null);
+  const [submittedInvoiceIdPending, setSubmittedInvoiceIdPending] = useState(false);
   const [lastTxHash, setLastTxHash] = useState<string | null>(null);
   // Optional referral code — captured client-side; passed to the contract.
   // An invalid `?ref=` value is dropped, with a notice, instead of entering the form.
@@ -208,7 +207,11 @@ export default function SubmitInvoiceForm({ initialValues, prefillId }: SubmitIn
     if (!errs.dueDate && form.dueDate && !isValidCalendarDate(form.dueDate)) {
       errs.dueDate = 'Select a valid due date.';
     }
-    if (!errs.discountRate && form.discountRate && !DISCOUNT_RATE_PATTERN.test(form.discountRate.trim())) {
+    if (
+      !errs.discountRate &&
+      form.discountRate &&
+      !DISCOUNT_RATE_PATTERN.test(form.discountRate.trim())
+    ) {
       errs.discountRate = 'Discount rate must have at most 2 decimal places (1% to 50%).';
     }
     if (!selectedToken && !tokensLoading) {
@@ -237,12 +240,16 @@ export default function SubmitInvoiceForm({ initialValues, prefillId }: SubmitIn
   const displayErrors = useMemo(() => {
     const combined: Record<string, string | undefined> = { ...errors };
     for (const [key, val] of Object.entries(validationErrors)) {
-      if (touched[key as keyof InvoiceFormValues] || touched.all) {
+      if (
+        touched[key as keyof InvoiceFormValues] ||
+        touched.all ||
+        (key === 'tokenId' && Boolean(form.tokenId))
+      ) {
         combined[key] = val;
       }
     }
     return combined;
-  }, [validationErrors, touched, errors]);
+  }, [validationErrors, touched, errors, form.tokenId]);
 
   const handleBlur = (field: keyof InvoiceFormValues) => {
     setTouched((prev) => ({ ...prev, [field]: true }));
@@ -260,6 +267,7 @@ export default function SubmitInvoiceForm({ initialValues, prefillId }: SubmitIn
     dispatchForm({ type: 'set_field', field, value });
     setErrors((current) => ({ ...current, submit: undefined }));
     setSubmittedInvoiceId(null);
+    setSubmittedInvoiceIdPending(false);
   };
 
   const handleAmountChange = (value: string) => {
@@ -377,6 +385,7 @@ export default function SubmitInvoiceForm({ initialValues, prefillId }: SubmitIn
 
     setErrors({});
     setSubmittedInvoiceId(null);
+    setSubmittedInvoiceIdPending(false);
 
     const result = await execute(
       async (signTx) =>
@@ -414,12 +423,13 @@ export default function SubmitInvoiceForm({ initialValues, prefillId }: SubmitIn
       return;
     }
 
-    const invoiceId = result.result.invoiceId.toString();
+    const invoiceId = result.result.invoiceId ? result.result.invoiceId.toString() : null;
     setSubmittedInvoiceId(invoiceId);
+    setSubmittedInvoiceIdPending(invoiceId === null);
     setLastTxHash(result.result.txHash);
 
     // Best-effort per-invoice referral attribution. Never block on failure.
-    if (canonicalReferralCode) {
+    if (canonicalReferralCode && invoiceId) {
       try {
         window.localStorage.setItem(`iln-referral-${invoiceId}`, canonicalReferralCode);
       } catch {
@@ -427,7 +437,9 @@ export default function SubmitInvoiceForm({ initialValues, prefillId }: SubmitIn
       }
     }
 
-    redirectTimer.current = setTimeout(() => router.push(`/i/${invoiceId}`), 1500);
+    if (invoiceId) {
+      redirectTimer.current = setTimeout(() => router.push(`/i/${invoiceId}`), 1500);
+    }
   };
 
   return (
@@ -834,7 +846,7 @@ export default function SubmitInvoiceForm({ initialValues, prefillId }: SubmitIn
               </div>
             ) : null}
 
-            {submittedInvoiceId ? (
+            {submittedInvoiceId || submittedInvoiceIdPending ? (
               <div
                 role="status"
                 aria-live="polite"
@@ -849,29 +861,33 @@ export default function SubmitInvoiceForm({ initialValues, prefillId }: SubmitIn
                       {t('submitForm.returnedInvoiceId')}
                     </p>
                     <p className="text-2xl font-bold text-on-primary-container">
-                      #{submittedInvoiceId}
+                      {submittedInvoiceId ? `#${submittedInvoiceId}` : 'ID pending'}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleCopyInvoiceId}
-                    className="rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-surface-container-lowest hover:bg-primary/90 transition-colors"
-                  >
-                    {t('submitForm.copyInvoiceId')}
-                  </button>
+                  {submittedInvoiceId ? (
+                    <button
+                      type="button"
+                      onClick={handleCopyInvoiceId}
+                      className="rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-surface-container-lowest hover:bg-primary/90 transition-colors"
+                    >
+                      {t('submitForm.copyInvoiceId')}
+                    </button>
+                  ) : null}
                 </div>
                 {lastTxHash ? (
                   <p className="mt-3 text-xs text-on-primary-container/80 break-all">
                     {t('submitForm.txHash')}: {lastTxHash}
                   </p>
                 ) : null}
-                <Link
-                  href={`/i/${submittedInvoiceId}`}
-                  className="mt-4 inline-flex items-center gap-1 text-sm font-bold text-on-primary-container hover:underline"
-                >
-                  View invoice details
-                  <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
-                </Link>
+                {submittedInvoiceId ? (
+                  <Link
+                    href={`/i/${submittedInvoiceId}`}
+                    className="mt-4 inline-flex items-center gap-1 text-sm font-bold text-on-primary-container hover:underline"
+                  >
+                    View invoice details
+                    <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
+                  </Link>
+                ) : null}
               </div>
             ) : null}
 
@@ -906,7 +922,7 @@ export default function SubmitInvoiceForm({ initialValues, prefillId }: SubmitIn
             </div>
           </div>
 
-          <aside className="rounded-[24px] bg-surface-container-low p-5 border border-outline-variant/15 h-fit">
+          <div className="rounded-[24px] bg-surface-container-low p-5 border border-outline-variant/15 h-fit">
             <p className="text-xs font-bold uppercase tracking-[0.24em] text-on-surface-variant">
               {t('submitForm.preview.title')}
             </p>
@@ -935,7 +951,7 @@ export default function SubmitInvoiceForm({ initialValues, prefillId }: SubmitIn
             <div className="mt-5 rounded-2xl bg-surface-container-high px-4 py-4 text-sm text-on-surface-variant">
               {t('submitForm.previewNote', { network: NETWORK_NAME })}
             </div>
-          </aside>
+          </div>
         </form>
       </div>
     </div>

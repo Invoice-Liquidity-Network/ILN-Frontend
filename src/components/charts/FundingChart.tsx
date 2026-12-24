@@ -22,6 +22,8 @@ import IndexerUnavailableNotice, {
   type IndexerNoticeStatus,
 } from '@/components/IndexerUnavailableNotice';
 import DataSourceCaption from '@/components/DataSourceCaption';
+import { IndexerFreshnessBadge, IndexerPartialNotice } from '@/components/indexer/IndexerStatus';
+import type { IndexerResponseMeta } from '@/lib/indexer/types';
 import {
   fetchFundingAnalytics,
   classifyIndexerClientError,
@@ -154,6 +156,7 @@ export default function FundingChart() {
   const [requestId, setRequestId] = useState(0);
   const [usingSampleData, setUsingSampleData] = useState(false);
   const [freshness, setFreshness] = useState<IndexerFreshnessStatus | null>(null);
+  const [meta, setMeta] = useState<IndexerResponseMeta | null>(null);
   const activeRequest = useRef(0);
 
   const fetchData = useCallback(
@@ -163,12 +166,14 @@ export default function FundingChart() {
       setErrorDetail(undefined);
       setUsingSampleData(false);
       setFreshness(null);
+      setMeta(null);
       try {
         const dailyData = await fetchFundingAnalytics(selectedRange.toLowerCase(), {
           signal,
-          onMeta: (meta) => {
+          onMeta: (nextMeta) => {
             if (generation === activeRequest.current) {
-              setFreshness(evaluateIndexerFreshness(meta.freshness));
+              setMeta(nextMeta);
+              setFreshness(evaluateIndexerFreshness(nextMeta.freshness));
             }
           },
         });
@@ -221,6 +226,12 @@ export default function FundingChart() {
             metric="funding-history"
             provenance={usingSampleData ? 'estimate' : undefined}
           />
+          {meta ? (
+            <div className="mt-2 flex flex-col gap-1.5">
+              <IndexerFreshnessBadge freshness={meta.freshness} />
+              <IndexerPartialNotice dropped={meta.droppedRecords} />
+            </div>
+          ) : null}
           {usingSampleData && (
             <p
               data-testid="funding-sample-data"

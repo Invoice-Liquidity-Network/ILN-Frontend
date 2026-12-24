@@ -68,10 +68,7 @@ export async function resolveStellarAddressFromName(name: string): Promise<strin
             typeof payload.error === 'string' ? payload.error : `Failed to resolve name ${name}`
           );
         }
-        if (
-          typeof payload.accountId !== 'string' ||
-          !STELLAR_ADDRESS_RE.test(payload.accountId)
-        ) {
+        if (typeof payload.accountId !== 'string' || !STELLAR_ADDRESS_RE.test(payload.accountId)) {
           throw new Error('Invalid response from federation server');
         }
         return payload.accountId;

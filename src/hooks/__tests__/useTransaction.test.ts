@@ -7,7 +7,17 @@ const mockUpdateToast = vi.fn();
 const mockRequestPreview = vi.fn().mockResolvedValue(true);
 
 vi.mock('@/context/WalletContext', () => ({ useWallet: vi.fn() }));
-vi.mock('@/utils/soroban', () => ({ submitSignedTransaction: vi.fn() }));
+vi.mock('@/utils/soroban', () => ({
+  submitSignedTransaction: vi.fn(),
+  TransactionTimeoutError: class TransactionTimeoutError extends Error {
+    hash?: string;
+    constructor(hash?: string) {
+      super('Transaction timed out');
+      this.name = 'TransactionTimeoutError';
+      this.hash = hash;
+    }
+  },
+}));
 vi.mock('@/context/ToastContext', () => ({
   useToast: () => ({ addToast: mockAddToast, updateToast: mockUpdateToast }),
 }));
@@ -324,6 +334,8 @@ describe('stale-closure regression (#1528)', () => {
     expect(first.error).not.toBe(second.error);
   });
 });
+
+describe('network mismatch money-moving flows', () => {
   const moneyMovingFlows = [
     {
       flow: 'funding',

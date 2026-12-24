@@ -39,7 +39,7 @@ export default function AddressBookPage() {
         INVALID_ADDRESS: 'addressBook.errors.invalidAddress',
         DUPLICATE_ADDRESS: 'addressBook.errors.duplicateAddress',
         PERSIST_FAILED: 'addressBook.errors.saveFailed',
-        CRYPTO_FAILED: 'addressBook.errors.saveFailed',
+        DECRYPT_FAILED: 'addressBook.errors.saveFailed',
       };
       addToast({ type: 'error', title: t(errorKey[result.error]) });
       return;
@@ -73,7 +73,7 @@ export default function AddressBookPage() {
         INVALID_ADDRESS: 'addressBook.errors.invalidAddress',
         DUPLICATE_ADDRESS: 'addressBook.errors.duplicateAddress',
         PERSIST_FAILED: 'addressBook.errors.saveFailed',
-        CRYPTO_FAILED: 'addressBook.errors.saveFailed',
+        DECRYPT_FAILED: 'addressBook.errors.saveFailed',
       };
       addToast({ type: 'error', title: t(errorKey[result.error]) });
       // Keep the edit form open so the user can correct the input or retry.

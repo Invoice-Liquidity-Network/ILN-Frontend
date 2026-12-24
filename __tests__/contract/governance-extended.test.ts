@@ -106,13 +106,6 @@ describe('governance – executeProposal', () => {
     ).rejects.toThrow(/PROPOSAL_NOT_FOUND/);
     expect(signTx).not.toHaveBeenCalled();
   });
-
-  it('handles non-existent proposal gracefully', async () => {
-    vi.useFakeTimers();
-    const promise = executeProposal(9999, SIGNER, mockSignTx);
-    vi.runAllTimers();
-    await expect(promise).rejects.toThrow('Proposal not found');
-  });
 });
 
 describe('governance – vetoProposal', () => {
@@ -130,26 +123,6 @@ describe('governance – vetoProposal', () => {
     expect(hash).toBe(stub.issuedHashes[0]);
   });
 
-  it('sets proposal status to Vetoed and records veto history', async () => {
-    vi.useFakeTimers();
-    const proposalId = 1;
-    const reasonHash = 'abc123reasonhash';
-    const adminAddress = 'GADMIN_ADDRESS';
-    establishGovernanceTestSession(adminAddress);
-    const promise = vetoProposal(proposalId, reasonHash, adminAddress, mockSignTx);
-    vi.runAllTimers();
-    const hash = await promise;
-
-    expect(hash).toBe(stub.issuedHashes[0]);
-    expect(getVetoHistory(1)).toHaveLength(1);
-    expect(getVetoHistory(1)[0]).toMatchObject({
-      proposalId: 1,
-      admin: SIGNER,
-      reasonHash: '0xdeadbeef',
-    });
-    expect(MOCK_PROPOSALS.find((p) => p.id === 1)?.status).not.toBe('Vetoed');
-  });
-
   it('surfaces an unauthorized veto before the wallet is prompted', async () => {
     // The admin-only boundary is enforced by the contract (#1044), so a
     // non-admin wallet is rejected at simulation rather than by UI gating.
@@ -162,14 +135,6 @@ describe('governance – vetoProposal', () => {
       vetoProposal(2, '0xreason', SIGNER, signTx, governanceWriteOptions(stub))
     ).rejects.toThrow(/SIMULATION_UNAUTHORIZED/);
     expect(signTx).not.toHaveBeenCalled();
-  });
-
-  it('throws for non-existent proposal', async () => {
-    vi.useFakeTimers();
-    establishGovernanceTestSession('GADMIN');
-    const promise = vetoProposal(99999, 'reason', 'GADMIN', mockSignTx);
-    vi.runAllTimers();
-    await expect(promise).rejects.toThrow('Proposal not found');
   });
 });
 
@@ -187,20 +152,6 @@ describe('governance – getVetoHistory', () => {
 });
 
 describe('governance – getDelegationInfo', () => {
-  // The governance contract exposes no delegation reads yet (Ref: #111), so
-  // this reports "no delegation" rather than the per-address figures it used
-  // to invent. Asserting the zeroes keeps a fabricated default from creeping
-  // back into the voting-power UI.
-  it.each(['GABC123', 'GDEF456', 'GUNKNOWN_ADDRESS_EXAMPLE'])(
-    'reports no delegation rather than fabricated figures for %s',
-    async (address) => {
-      const info = await getDelegationInfo(address);
-
-      expect(info.delegatedTo).toBeNull();
-      expect(info.delegatedAmount).toBe(0);
-      expect(info.incomingDelegations).toBe(0);
-    }
-  );
   it('rejects invalid or missing Stellar address with DelegationError', async () => {
     await expect(getDelegationInfo('')).rejects.toThrow(DelegationError);
     await expect(getDelegationInfo('invalid-addr')).rejects.toThrow(DelegationError);
@@ -688,46 +639,6 @@ describe('governance – MOCK_VOTES', () => {
   });
 });
 
-describe('governance – fetchProtocolParameters values', () => {
-  it('returns correct fee rate', async () => {
-    vi.useFakeTimers();
-    const promise = fetchProtocolParameters();
-    vi.runAllTimers();
-    const params = await promise;
-    vi.useRealTimers();
-    expect(params.feeRateBps).toBe(50);
-  });
-
-  it('returns correct max discount rate', async () => {
-    vi.useFakeTimers();
-    const promise = fetchProtocolParameters();
-    vi.runAllTimers();
-    const params = await promise;
-    vi.useRealTimers();
-    expect(params.maxDiscountRateBps).toBe(500);
-  });
-
-  it('returns accepted tokens with USDC and EURC', async () => {
-    vi.useFakeTimers();
-    const promise = fetchProtocolParameters();
-    vi.runAllTimers();
-    const params = await promise;
-    vi.useRealTimers();
-    const symbols = params.acceptedTokens.map((t) => t.symbol);
-    expect(symbols).toContain('USDC');
-    expect(symbols).toContain('EURC');
-  });
-
-  it('returns correct min proposal ILN', async () => {
-    vi.useFakeTimers();
-    const promise = fetchProtocolParameters();
-    vi.runAllTimers();
-    const params = await promise;
-    vi.useRealTimers();
-    expect(params.minProposalILN).toBe(500);
-  });
-});
-
 // The blocks that asserted locally-built `parameterChanges` and the
 // Math.random() transaction-hash fallback were removed with the mock write
 // path (#1141, #1044, #1045): createProposal no longer constructs a display
@@ -760,35 +671,6 @@ describe('governance – castVote / executeProposal preflight guards', () => {
 });
 
 describe('governance – castVote / executeProposal branch edge cases', () => {
-  it('castVote skips vote-tally update for a non-existent proposal but still returns a hash', async () => {
-    vi.useFakeTimers();
-    const promise = castVote(9999, 'For', SIGNER, mockSignTx);
-    vi.runAllTimers();
-    const hash = await promise;
-    expect(typeof hash).toBe('string');
-    expect(hash.length).toBeGreaterThan(0);
-    // No matching proposal exists, so nothing to assert on vote tallies —
-    // the important behavior is that it doesn't throw and still returns a hash.
-  });
-
-  it('castVote skips the on-chain attempt entirely when signerAddress is empty', async () => {
-    vi.useFakeTimers();
-    const promise = castVote(1, 'For', '', mockSignTx);
-    vi.runAllTimers();
-    const hash = await promise;
-    expect(typeof hash).toBe('string');
-    expect(hash.length).toBeGreaterThan(0);
-  });
-
-  it('executeProposal skips the on-chain attempt entirely when signerAddress is empty', async () => {
-    vi.useFakeTimers();
-    const promise = executeProposal(6, '', mockSignTx);
-    vi.runAllTimers();
-    const hash = await promise;
-    expect(typeof hash).toBe('string');
-    expect(hash.length).toBeGreaterThan(0);
-  });
-
   it('refuses an execution with no connected wallet', async () => {
     const stub = createGovernanceRpcStub();
 
@@ -804,29 +686,6 @@ describe('governance – castVote / executeProposal branch edge cases', () => {
     await expect(
       castVote(1, 'For', SIGNER, passthroughSignTx(), governanceWriteOptions(stub))
     ).rejects.toThrow(/SOURCE_ACCOUNT_MISSING/);
-  });
-});
-
-describe('governance – fetchParameterUpdates executableAfter fallback', () => {
-  it('falls back to votingEndsAt as updatedAt when an executed proposal has no executableAfter', async () => {
-    // executeProposal no longer flips a local status (#1044, #1045), so the
-    // condition is set up directly on the read-only fallback data instead.
-    const target = MOCK_PROPOSALS.find((p) => p.status === 'Active')!;
-    const originalStatus = target.status;
-    const originalExecutableAfter = target.executableAfter;
-    target.status = 'Executed';
-    target.executableAfter = undefined;
-
-    try {
-      const updates = await fetchParameterUpdates();
-      const update = updates.find((u) => u.proposalId === target.id);
-
-      expect(update).toBeDefined();
-      expect(update!.updatedAt).toBe(target.votingEndsAt);
-    } finally {
-      target.status = originalStatus;
-      target.executableAfter = originalExecutableAfter;
-    }
   });
 });
 

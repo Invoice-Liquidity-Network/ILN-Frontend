@@ -55,6 +55,13 @@ const readOnlyRoutes = [
 ];
 
 test.describe('Mainnet Post-Deploy Smoke Checks (Strictly Read-Only)', () => {
+  // This suite targets a real mainnet deployment. Generic PR E2E runs use the
+  // local mocked build, so skip there instead of failing the mock-mode checks.
+  test.skip(
+    process.env.NEXT_PUBLIC_API_MOCKING !== 'disabled',
+    'Skipped: mainnet smoke checks require a non-mocked deployment'
+  );
+
   test.describe('1. Route Availability & Security Headers', () => {
     for (const route of readOnlyRoutes) {
       test(`loads ${route.name} (${route.path}) successfully in read-only mode`, async ({
@@ -110,7 +117,7 @@ test.describe('Mainnet Post-Deploy Smoke Checks (Strictly Read-Only)', () => {
     test('verifies contract stats resolve against mainnet contract without RPC error', async ({
       page,
     }) => {
-      await page.goto('/stats', { waitUntil: 'networkidle' });
+      await page.goto('/stats', { waitUntil: 'domcontentloaded' });
 
       // Confirm stats container is mounted
       const statsMain = page.getByRole('main').first();

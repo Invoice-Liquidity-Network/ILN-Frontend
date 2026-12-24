@@ -22,8 +22,7 @@ const body: IndexerErrorEnvelope = {
   ok: false,
   error: {
     code: 'not_found',
-    message:
-      'This indexer proxy endpoint has been removed. Use /api/indexer/<resource> instead.',
+    message: 'This indexer proxy endpoint has been removed. Use /api/indexer/<resource> instead.',
   },
 };
 

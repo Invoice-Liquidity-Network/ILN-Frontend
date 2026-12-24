@@ -1,7 +1,7 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import InvoiceMarketplaceCard from '../src/components/InvoiceMarketplaceCard';
-import MarketplacePage from '../src/app/marketplace/page';
+import MarketplacePage from '../app/marketplace/page';
 import { Invoice } from '../src/utils/soroban';
 
 const pageState = vi.hoisted(() => ({

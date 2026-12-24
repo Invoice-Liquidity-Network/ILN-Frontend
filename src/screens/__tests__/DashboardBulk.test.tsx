@@ -4,7 +4,7 @@ import DashboardPage from '../Dashboard';
 import * as soroban from '@/utils/soroban';
 import { useWallet } from '@/context/WalletContext';
 import { useToast } from '@/context/ToastContext';
-import { useInvoices } from '@/hooks/useInvoices';
+import { useInvoices } from '@/hooks/queries';
 
 // ── Mocks ─────────────────────────────────────────────────────────────────────
 
@@ -31,7 +31,8 @@ vi.mock('@/context/ToastContext', () => ({
   useToast: vi.fn(),
 }));
 
-vi.mock('@/hooks/useInvoices', () => ({
+vi.mock('@/hooks/queries', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/queries')>()),
   useInvoices: vi.fn(),
 }));
 

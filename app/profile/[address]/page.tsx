@@ -2,12 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'next/navigation';
-import {
-  getAllInvoices,
-  getReputation,
-  type Invoice,
-  type ReputationScore,
-} from '@/utils/soroban';
+import { getAllInvoices, getReputation, type Invoice, type ReputationScore } from '@/utils/soroban';
 import { resolveFederatedAddress } from '@/utils/federation';
 import { formatDate } from '@/utils/format';
 import ProfileActivityChart from '@/components/ProfileActivityChart';

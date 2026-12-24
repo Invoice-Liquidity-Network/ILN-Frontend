@@ -33,6 +33,17 @@ vi.mock('@/hooks/useApprovedTokens', () => {
 vi.mock('@/utils/governance', () => ({
   fetchProtocolParameters: () => new Promise(() => {}),
 }));
+vi.mock('@/utils/soroban', () => ({
+  getFeeTiers: vi.fn().mockResolvedValue([]),
+  getMinPayerReputation: vi.fn().mockResolvedValue(null),
+  getPayerScore: vi.fn().mockResolvedValue(null),
+  getTokenAllowance: vi.fn(() => new Promise(() => {})),
+  buildApproveTokenTransaction: vi.fn(),
+  fundInvoice: vi.fn(),
+  submitSignedTransaction: vi.fn(),
+  preflightInvoiceState: vi.fn(async (inv: unknown) => inv),
+  InvoiceStateChangedError: class InvoiceStateChangedError extends Error {},
+}));
 
 beforeAll(() => i18n.changeLanguage('es'));
 afterAll(() => i18n.changeLanguage('en'));
@@ -88,7 +99,7 @@ describe('money flows in Spanish', () => {
       expect(screen.getByText(technical, { selector: '[translate="no"]' })).toBeInTheDocument();
     }
     expect(dialog.textContent).toMatchInlineSnapshot(
-      `"visibilityVista previa de la transaccióncloseCuenta de origen:GCCCCCCC...CCCCC6Comisión de la transacción:100 stroops1 operación#1mark_paidContrato:CCW67TSZ...SJMI75Argumentos:ID de factura:u64#7Sin procesar: 7Importe pagado:i12812.345 USDCSin procesar: 12345000000Ver XDR sin procesar (avanzado)AAAAAgXDRAviso de seguridad: Esta vista previa decodifica el contenido real de la transacción. Si algo te parece inesperado, pulsa Cancelar. Nunca firmes una transacción que no reconozcas.CancelarcheckFirmar transacción"`
+      `"visibilityVista previa de la transaccióncloseCuenta de origen:GCCCCCCC...CCCCC6Comisión de la transacción:0.00001 XLM (100 stroops)1 operación#1mark_paidContrato:CCW67TSZ...SJMI75Argumentos:ID de factura:u64#7Sin procesar: 7Importe pagado:i12812.345 USDCSin procesar: 12345000000Ver XDR sin procesar (avanzado)AAAAAgXDRAviso de seguridad: Esta vista previa decodifica el contenido real de la transacción. Si algo te parece inesperado, pulsa Cancelar. Nunca firmes una transacción que no reconozcas.CancelarcheckFirmar transacción"`
     );
   });
 

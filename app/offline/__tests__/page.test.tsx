@@ -167,7 +167,9 @@ describe('OfflinePage', () => {
     render(<OfflinePage />);
 
     expect(
-      await screen.findByText(/reload live balances and invoice states before you act on anything cached/i)
+      await screen.findByText(
+        /reload live balances and invoice states before you act on anything cached/i
+      )
     ).toBeInTheDocument();
     expect(screen.queryByTestId('offline-financial-data-warning')).toBeNull();
   });

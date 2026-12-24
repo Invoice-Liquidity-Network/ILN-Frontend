@@ -59,7 +59,8 @@ vi.mock('@/context/ToastContext', () => ({
   useToast: () => ({ addToast: addToastMock, updateToast: vi.fn() }),
 }));
 
-vi.mock('@/hooks/useInvoices', () => ({
+vi.mock('@/hooks/queries', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/queries')>()),
   useInvoices: () => invoicesState,
 }));
 

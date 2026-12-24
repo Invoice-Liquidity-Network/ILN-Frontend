@@ -1,3 +1,4 @@
+/* eslint-disable no-console -- CLI script: stdout is its interface. */
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -253,7 +254,9 @@ export function planMigrations(migrations, applied) {
     }
   }
   if (problems.length > 0) {
-    throw new Error(`${problems.join('\n  - ')}\nSee "Checksum mismatches" in docs/supabase-setup.md`);
+    throw new Error(
+      `${problems.join('\n  - ')}\nSee "Checksum mismatches" in docs/supabase-setup.md`
+    );
   }
 
   const appliedVersions = new Set(applied.map((row) => row.version));
@@ -289,7 +292,9 @@ export function verifyMigrations(migrationsDir = MIGRATIONS_DIR) {
     }
 
     if (!m.hasRollback) {
-      errors.push(`Missing rollback script for migration: ${m.upFile} (expected ${m.version}_${m.name}.down.sql)`);
+      errors.push(
+        `Missing rollback script for migration: ${m.upFile} (expected ${m.version}_${m.name}.down.sql)`
+      );
     } else if (!m.downContent || m.downContent.trim().length === 0) {
       errors.push(`Rollback script is empty: ${m.downFile}`);
     }
@@ -362,7 +367,9 @@ async function main() {
   }
 
   if (command === 'verify') {
-    console.log(`✅ All ${verification.count} migrations have verified forward & rollback scripts.`);
+    console.log(
+      `✅ All ${verification.count} migrations have verified forward & rollback scripts.`
+    );
     for (const m of verification.migrations) {
       console.log(`  ✓ [${m.version}] ${m.name} -> up: ${m.upFile} | down: ${m.downFile}`);
     }
@@ -391,7 +398,10 @@ async function main() {
     return;
   }
 
-  const direction = command === 'dry-run' ? (args.slice(1).find((arg) => arg === 'up' || arg === 'down') ?? 'up') : command;
+  const direction =
+    command === 'dry-run'
+      ? (args.slice(1).find((arg) => arg === 'up' || arg === 'down') ?? 'up')
+      : command;
   if (direction !== 'up' && direction !== 'down') {
     throw new Error(`Unknown command or direction: ${direction}`);
   }

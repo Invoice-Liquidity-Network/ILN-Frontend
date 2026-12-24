@@ -53,7 +53,11 @@ describe('PayerReminderOptIn', () => {
   });
 
   it('shows the masked destination and enabled state for a saved preference, not the raw email', async () => {
-    fetchPreferenceMock.mockResolvedValue({ exists: true, enabled: true, maskedEmail: 'm***@example.com' });
+    fetchPreferenceMock.mockResolvedValue({
+      exists: true,
+      enabled: true,
+      maskedEmail: 'm***@example.com',
+    });
     render(<PayerReminderOptIn />);
 
     await waitFor(() => expect(screen.getByText('m***@example.com')).toBeInTheDocument());

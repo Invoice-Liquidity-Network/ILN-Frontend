@@ -46,9 +46,7 @@ describe('logAdminAction', () => {
 
   it('sets level to "info"', () => {
     logAdminAction(BASE);
-    expect(mockCaptureEvent).toHaveBeenCalledWith(
-      expect.objectContaining({ level: 'info' })
-    );
+    expect(mockCaptureEvent).toHaveBeenCalledWith(expect.objectContaining({ level: 'info' }));
   });
 
   it('sets message to admin_audit.<action>', () => {

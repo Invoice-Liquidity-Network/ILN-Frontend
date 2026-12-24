@@ -1,6 +1,5 @@
 import { CONTRACT_ID, NETWORK_PASSPHRASE, RPC_URL } from '@/constants';
 import {
-  Account,
   BASE_FEE,
   Operation,
   TransactionBuilder,
@@ -18,7 +17,10 @@ export async function resolveDisputeOnChain(
   adminAddress: string,
   signTx: (txXdr: string) => Promise<string>
 ): Promise<string> {
-  const hashBytes = Buffer.from(resolutionHashHex.replace(/^0x/, '').padEnd(64, '0').slice(0, 64), 'hex');
+  const hashBytes = Buffer.from(
+    resolutionHashHex.replace(/^0x/, '').padEnd(64, '0').slice(0, 64),
+    'hex'
+  );
   const server = new rpc.Server(RPC_URL);
   const account = await server.getAccount(adminAddress);
   const tx = new TransactionBuilder(account, {
@@ -62,10 +64,7 @@ export async function resolveAppealOnChain(
       Operation.invokeContractFunction({
         contract: CONTRACT_ID,
         function: 'resolve_appeal',
-        args: [
-          nativeToScVal(invoiceId, { type: 'u64' }),
-          nativeToScVal(upheld, { type: 'bool' }),
-        ],
+        args: [nativeToScVal(invoiceId, { type: 'u64' }), nativeToScVal(upheld, { type: 'bool' })],
       })
     )
     .setTimeout(60)

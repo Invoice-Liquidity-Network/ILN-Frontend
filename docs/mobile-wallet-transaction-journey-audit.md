@@ -15,7 +15,7 @@ timeout behavior at mobile breakpoints.
 ## Changes
 
 - `WalletContext.signTx` now selects `signTransactionWithWalletConnect(txXdr,
-  { networkPassphrase })` when the selected provider is WalletConnect and keeps the
+{ networkPassphrase })` when the selected provider is WalletConnect and keeps the
   Freighter path unchanged. Existing pre-signing guards still run first: cross-tab
   session conflict, network check, session-generation check, and active-address
   validation.
@@ -49,13 +49,13 @@ timeout behavior at mobile breakpoints.
 
 ## Observable behavior
 
-| Case | Behavior |
-| --- | --- |
-| Normal | Persisted WalletConnect session reconnects on load; preview opens before signing; confirm signs through WalletConnect and broadcasts once. |
-| Repeated | Second reload keeps the same restored session; cancelling a first preview leaves the form intact and a second attempt signs/sends only after confirmation. |
-| Unauthorized | Disconnected session renders connect affordance; reconnect requires selecting a provider; no signing request happens without a connected wallet. |
-| Stale | In-flight poll from a previous wallet is discarded; stale RPC timeout hash is preserved and a blind resubmit is not offered. |
-| Interrupted | Escape closes preview with no signature/send; reload during confirmation keeps the pending hash for later reconciliation. |
+| Case         | Behavior                                                                                                                                                   |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Normal       | Persisted WalletConnect session reconnects on load; preview opens before signing; confirm signs through WalletConnect and broadcasts once.                 |
+| Repeated     | Second reload keeps the same restored session; cancelling a first preview leaves the form intact and a second attempt signs/sends only after confirmation. |
+| Unauthorized | Disconnected session renders connect affordance; reconnect requires selecting a provider; no signing request happens without a connected wallet.           |
+| Stale        | In-flight poll from a previous wallet is discarded; stale RPC timeout hash is preserved and a blind resubmit is not offered.                               |
+| Interrupted  | Escape closes preview with no signature/send; reload during confirmation keeps the pending hash for later reconciliation.                                  |
 
 ## Migration and release notes
 

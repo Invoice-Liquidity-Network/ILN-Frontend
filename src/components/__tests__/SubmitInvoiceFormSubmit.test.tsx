@@ -49,6 +49,7 @@ vi.mock('../../context/WalletContext', () => ({
 vi.mock('../../utils/soroban', () => ({
   submitInvoiceTransaction: (...args: unknown[]) => submitInvoiceTransaction(...args),
   getTokenBalance: (...args: unknown[]) => getTokenBalance(...args),
+  TransactionTimeoutError: class TransactionTimeoutError extends Error {},
 }));
 
 const TOKEN = { symbol: 'USDC', decimals: 7, contractId: 'TOKEN_ID', isAllowed: true };

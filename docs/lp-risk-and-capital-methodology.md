@@ -12,11 +12,11 @@ rule.
 
 ## 1. Data sources and authorization
 
-| Surface | Authoritative source | Fallback / failure behaviour |
-| --- | --- | --- |
-| Risk summary | Direct RPC reads of `getAllInvoices` through `useInvoices` | Loading, unavailable or stale state is shown; last-known values are explicitly labelled and never called live |
+| Surface           | Authoritative source                                                                                           | Fallback / failure behaviour                                                                                                                       |
+| ----------------- | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Risk summary      | Direct RPC reads of `getAllInvoices` through `useInvoices`                                                     | Loading, unavailable or stale state is shown; last-known values are explicitly labelled and never called live                                      |
 | Capital breakdown | Same invoice read for committed/settled capital; `useBalances` (RPC/Horizon token balances) for wallet balance | Wallet balance shows connect/loading/unavailable state; withdrawable capital shows `Unavailable` because no on-chain claimable-balance read exists |
-| Maturity exposure | `due_date` from the same invoice read | Missing/invalid due dates go to `Missing due date`; stale/unavailable reads are labelled |
+| Maturity exposure | `due_date` from the same invoice read                                                                          | Missing/invalid due dates go to `Missing due date`; stale/unavailable reads are labelled                                                           |
 
 All three surfaces use the connected wallet only to select the LP's funded
 invoices (`funder === address`) and to read that wallet's balances. No privileged
@@ -27,12 +27,12 @@ these derived views.
 
 `deriveLPDataStatus` in `src/utils/lp-capital-accounting.ts` returns four states:
 
-| State | Condition | Observable behaviour |
-| --- | --- | --- |
-| `loading` | No successful read yet and the query is loading | Notice only; no risk numbers are implied to be final |
-| `unavailable` | The query reports an error (or has no usable timestamp) | Explicit "source unavailable" alert; cached rows are labelled as last-known, with Retry where a handler is supplied |
-| `stale` | Last successful read is older than 60 s (or has implausible future clock skew) | "Stale data (refreshing…)" notice; values remain visible but are explicitly not live |
-| `verified` | Successful read with `dataUpdatedAt` within 60 s | Timestamp shown from `dataUpdatedAt`, never from `Date.now()` at render time |
+| State         | Condition                                                                      | Observable behaviour                                                                                                |
+| ------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| `loading`     | No successful read yet and the query is loading                                | Notice only; no risk numbers are implied to be final                                                                |
+| `unavailable` | The query reports an error (or has no usable timestamp)                        | Explicit "source unavailable" alert; cached rows are labelled as last-known, with Retry where a handler is supplied |
+| `stale`       | Last successful read is older than 60 s (or has implausible future clock skew) | "Stale data (refreshing…)" notice; values remain visible but are explicitly not live                                |
+| `verified`    | Successful read with `dataUpdatedAt` within 60 s                               | Timestamp shown from `dataUpdatedAt`, never from `Date.now()` at render time                                        |
 
 The 60-second verification window is a UI policy: `useInvoices` polls every
 15 s while non-terminal positions exist (60 s when contract-event streaming is
@@ -50,10 +50,10 @@ banners so regression tests and assistive technology can distinguish them.
 
 `LP_RISK_THRESHOLDS` in `LPRiskSummaryPanel.tsx`:
 
-| Metric | Medium | High | Basis |
-| --- | --- | --- | --- |
-| Share of positions at risk (at-risk + disputed) | ≥ 10% | ≥ 20% | UI triage bands |
-| Share of capital at risk | ≥ 15% | ≥ 25% | UI triage bands |
+| Metric                                          | Medium | High  | Basis           |
+| ----------------------------------------------- | ------ | ----- | --------------- |
+| Share of positions at risk (at-risk + disputed) | ≥ 10%  | ≥ 20% | UI triage bands |
+| Share of capital at risk                        | ≥ 15%  | ≥ 25% | UI triage bands |
 
 The 10/20/15/25 percentages are **maintainer-approved UI triage thresholds**,
 not on-chain parameters. No contract, governance process, or API currently
@@ -78,13 +78,13 @@ Definitions used by the risk panel:
 `calculateCapitalBreakdown` assigns each invoice to exactly one category, so
 no principal is counted twice:
 
-| Category | Rule |
-| --- | --- |
-| Committed capital | Principal of `Funded` and `Disputed` invoices |
+| Category                | Rule                                                                                                                       |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Committed capital       | Principal of `Funded` and `Disputed` invoices                                                                              |
 | Outstanding obligations | `amount - amount_paid` for those invoices (clamped at zero); absent `amount_paid` means no verified repayment was supplied |
-| Settled capital | Principal of `Paid` invoices |
-| Wallet balance | Read independently from token balances; per-token amounts, never a fabricated cross-token total |
-| Withdrawable capital | `Unavailable` — no on-chain withdrawal/claimable-balance read exists in this frontend |
+| Settled capital         | Principal of `Paid` invoices                                                                                               |
+| Wallet balance          | Read independently from token balances; per-token amounts, never a fabricated cross-token total                            |
+| Withdrawable capital    | `Unavailable` — no on-chain withdrawal/claimable-balance read exists in this frontend                                      |
 
 `Pending`, `Defaulted` and `Cancelled` invoices are neither committed nor
 settled. Wallet balance is not "available capital": it is the current on-chain
@@ -97,14 +97,14 @@ inferred from committed capital and is therefore never calculated.
 (`Funded`/`Disputed`), net of recorded partial payments. `due_date` is Unix
 seconds and must be finite and positive.
 
-| Bucket | Rule |
-| --- | --- |
-| Overdue | Due at or before the reference time |
-| Due within 7 days | 0 < due ≤ 7 days |
-| 8–30 days | 7 < due ≤ 30 days |
-| 31–90 days | 30 < due ≤ 90 days |
-| More than 90 days | due > 90 days |
-| Missing due date | Missing, zero, non-finite or otherwise unusable due date |
+| Bucket            | Rule                                                     |
+| ----------------- | -------------------------------------------------------- |
+| Overdue           | Due at or before the reference time                      |
+| Due within 7 days | 0 < due ≤ 7 days                                         |
+| 8–30 days         | 7 < due ≤ 30 days                                        |
+| 31–90 days        | 30 < due ≤ 90 days                                       |
+| More than 90 days | due > 90 days                                            |
+| Missing due date  | Missing, zero, non-finite or otherwise unusable due date |
 
 All buckets are rendered, including zero-value ones. The missing bucket is
 always labelled `data-quality="missing"`; other buckets reflect the current

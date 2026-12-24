@@ -1,3 +1,4 @@
+/* eslint-disable no-console -- CLI script: stdout is its interface. */
 import fs from 'fs';
 import path from 'path';
 
@@ -7,12 +8,7 @@ const allowlist = [
   // Add files to ignore here if they are genuinely-in-progress docs.
 ];
 
-const patterns = [
-  /\[TBD\]/gi,
-  /\[To be filled.*?\]/gi,
-  /\[To be added\]/gi,
-  /\[PLACEHOLDER\]/gi,
-];
+const patterns = [/\[TBD\]/gi, /\[To be filled.*?\]/gi, /\[To be added\]/gi, /\[PLACEHOLDER\]/gi];
 
 let hasErrors = false;
 
@@ -21,7 +17,7 @@ function scanFile(filePath) {
 
   const content = fs.readFileSync(filePath, 'utf-8');
   const lines = content.split('\n');
-  
+
   lines.forEach((line, index) => {
     for (const pattern of patterns) {
       if (pattern.test(line)) {
@@ -46,20 +42,22 @@ function scanDir(dir) {
   }
 }
 
-searchDirs.forEach(dir => {
+searchDirs.forEach((dir) => {
   if (fs.existsSync(dir)) {
     scanDir(dir);
   }
 });
 
-additionalFiles.forEach(file => {
+additionalFiles.forEach((file) => {
   if (fs.existsSync(file)) {
     scanFile(file);
   }
 });
 
 if (hasErrors) {
-  console.error('\nPlaceholder text found in public-facing docs. Please fill them with real values or add them to the allowlist in scripts/check-placeholders.mjs if they are genuinely in-progress.');
+  console.error(
+    '\nPlaceholder text found in public-facing docs. Please fill them with real values or add them to the allowlist in scripts/check-placeholders.mjs if they are genuinely in-progress.'
+  );
   process.exit(1);
 } else {
   console.log('No unfilled placeholders found in public-facing docs.');

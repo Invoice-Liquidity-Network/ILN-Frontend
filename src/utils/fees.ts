@@ -59,7 +59,7 @@ export async function getInclusionFee(): Promise<string> {
   let value: string;
   try {
     const stats = await getRpcClient().getFeeStats();
-    value = String(pickInclusionFeeFromStats(stats as FeeStatsLike));
+    value = String(pickInclusionFeeFromStats(stats as unknown as FeeStatsLike));
   } catch {
     value = String(FEE_FALLBACK_STROOPS);
   }

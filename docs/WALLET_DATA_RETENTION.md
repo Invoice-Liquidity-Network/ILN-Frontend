@@ -10,13 +10,13 @@ Wallet-scoped data is persisted under `localStorage` keys prefixed per connected
 wallet address. The address book is stored under
 `iln-address-book-<walletAddress>`. Each entry has the following fields:
 
-| Field | Type | Description |
-|-------|------|-------------|
-| `id` | string | Unique entry identifier (`<timestamp>-<random>`). |
-| `address` | string (encrypted) | Stellar address, encrypted at rest (#1100). |
-| `nickname` | string | User-friendly label (plaintext, non-sensitive). |
-| `createdAt` | number (ms epoch) | When the entry was first created. |
-| `retentionAt` | number (ms epoch) | When the entry expires and is dropped. |
+| Field         | Type               | Description                                       |
+| ------------- | ------------------ | ------------------------------------------------- |
+| `id`          | string             | Unique entry identifier (`<timestamp>-<random>`). |
+| `address`     | string (encrypted) | Stellar address, encrypted at rest (#1100).       |
+| `nickname`    | string             | User-friendly label (plaintext, non-sensitive).   |
+| `createdAt`   | number (ms epoch)  | When the entry was first created.                 |
+| `retentionAt` | number (ms epoch)  | When the entry expires and is dropped.            |
 
 Other wallet-scoped caches use the prefixes defined in
 `src/utils/walletStorage.ts` (`WALLET_SCOPED_PREFIXes`): address book,

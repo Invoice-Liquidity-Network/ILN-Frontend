@@ -12,6 +12,7 @@ import DataSourceCaption from '@/components/DataSourceCaption';
 import {
   fetchInvoiceEvents,
   classifyIndexerClientError,
+  indexerErrorDetail,
   isAbortError,
   type RawInvoiceEvent,
 } from '@/lib/indexer-client';
@@ -396,57 +397,63 @@ export default function ActivityFeed({ invoiceId }: ActivityFeedProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [errorStatus, setErrorStatus] = useState<IndexerNoticeStatus>('unavailable');
+  const [errorDetail, setErrorDetail] = useState<string | undefined>();
   const [expandedEvents, setExpandedEvents] = useState<Record<string, boolean>>({});
 
-  const fetchEvents = useCallback(async (signal?: AbortSignal) => {
-    try {
-      setLoading(true);
-      setError(null);
-      setMeta(null);
-      const rawEvents = await fetchInvoiceEvents(invoiceId, {
-        signal,
-        onMeta: setMeta,
-      });
-      setEvents(reconcileActivityEvents(rawEvents.map(parseInvoiceEvent)));
-    } catch (err) {
-      if (isAbortError(err)) {
-        return;
-      }
-      console.error(err);
-      setEvents([]);
-      setError('Unable to load activity feed.');
-      const boundary = classifyIndexerClientError(err);
-      setErrorStatus(
-        boundary === 'rate-limited' || boundary === 'unauthorized' || boundary === 'malformed'
-          ? boundary
-          : 'unavailable'
-      );
-
-      // Only substitute demonstration data in development. In every other
-      // environment (including production) show the honest "temporarily
-      // unavailable" state rather than fabricating an audit trail.
-      if (shouldUseDevMockFallback()) {
-        setEvents(
-          reconcileActivityEvents([
-            parseInvoiceEvent({
-              type: 'submitted',
-              timestamp: Date.now() - 86400000 * 2,
-              actor: 'GABC12345678901234567890123456789012345678901234567890123456',
-            }),
-            parseInvoiceEvent({
-              type: 'funded',
-              timestamp: Date.now() - 86400000,
-              actor: 'GDEF5678901234567890123456789012345678901234567890123456',
-              data: { amount: '1000000000' },
-            }),
-          ])
-        );
+  const fetchEvents = useCallback(
+    async (signal?: AbortSignal) => {
+      try {
+        setLoading(true);
         setError(null);
+        setErrorDetail(undefined);
+        setMeta(null);
+        const rawEvents = await fetchInvoiceEvents(invoiceId, {
+          signal,
+          onMeta: setMeta,
+        });
+        setEvents(reconcileActivityEvents(rawEvents.map(parseInvoiceEvent)));
+      } catch (err) {
+        if (isAbortError(err)) {
+          return;
+        }
+        console.error(err);
+        setEvents([]);
+        setError('Unable to load activity feed.');
+        const boundary = classifyIndexerClientError(err);
+        setErrorDetail(indexerErrorDetail(err));
+        setErrorStatus(
+          boundary === 'rate-limited' || boundary === 'unauthorized' || boundary === 'malformed'
+            ? boundary
+            : 'unavailable'
+        );
+
+        // Only substitute demonstration data in development. In every other
+        // environment (including production) show the honest "temporarily
+        // unavailable" state rather than fabricating an audit trail.
+        if (shouldUseDevMockFallback()) {
+          setEvents(
+            reconcileActivityEvents([
+              parseInvoiceEvent({
+                type: 'submitted',
+                timestamp: Date.now() - 86400000 * 2,
+                actor: 'GABC12345678901234567890123456789012345678901234567890123456',
+              }),
+              parseInvoiceEvent({
+                type: 'funded',
+                timestamp: Date.now() - 86400000,
+                actor: 'GDEF5678901234567890123456789012345678901234567890123456',
+                data: { amount: '1000000000' },
+              }),
+            ])
+          );
+          setError(null);
+        }
+      } finally {
+        setLoading(false);
       }
-    } finally {
-      setLoading(false);
-    }
-  }, [invoiceId]);
+    },
+    [invoiceId]
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -486,6 +493,7 @@ export default function ActivityFeed({ invoiceId }: ActivityFeedProps) {
         <IndexerUnavailableNotice
           dataSource="The invoice activity feed"
           status={errorStatus}
+          detail={errorDetail}
           onRetry={() => {
             setError(null);
             setEvents([]);

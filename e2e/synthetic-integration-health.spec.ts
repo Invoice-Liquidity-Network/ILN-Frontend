@@ -16,7 +16,7 @@ import { expect, test } from '@playwright/test';
 test.describe('Synthetic Integration Health', () => {
   test.describe('Indexer Integration', () => {
     test('marketplace loads and renders invoice data from indexer', async ({ page }) => {
-      await page.goto('/marketplace', { waitUntil: 'networkidle', timeout: 30000 });
+      await page.goto('/marketplace', { waitUntil: 'domcontentloaded', timeout: 30000 });
 
       const main = page.getByRole('main');
       await expect(main).toBeVisible({ timeout: 15000 });
@@ -37,7 +37,7 @@ test.describe('Synthetic Integration Health', () => {
     });
 
     test('stats page loads and displays protocol metrics from indexer', async ({ page }) => {
-      await page.goto('/stats', { waitUntil: 'networkidle', timeout: 30000 });
+      await page.goto('/stats', { waitUntil: 'domcontentloaded', timeout: 30000 });
 
       const main = page.getByRole('main');
       await expect(main).toBeVisible({ timeout: 15000 });
@@ -51,7 +51,7 @@ test.describe('Synthetic Integration Health', () => {
     });
 
     test('leaderboard loads and renders ranking data from indexer', async ({ page }) => {
-      await page.goto('/leaderboard', { waitUntil: 'networkidle', timeout: 30000 });
+      await page.goto('/leaderboard', { waitUntil: 'domcontentloaded', timeout: 30000 });
 
       const main = page.getByRole('main');
       await expect(main).toBeVisible({ timeout: 15000 });
@@ -69,7 +69,7 @@ test.describe('Synthetic Integration Health', () => {
     });
 
     test('governance page loads and displays proposal data from indexer', async ({ page }) => {
-      await page.goto('/governance', { waitUntil: 'networkidle', timeout: 30000 });
+      await page.goto('/governance', { waitUntil: 'domcontentloaded', timeout: 30000 });
 
       const main = page.getByRole('main');
       await expect(main).toBeVisible({ timeout: 15000 });
@@ -145,7 +145,7 @@ test.describe('Synthetic Integration Health', () => {
 
   test.describe('End-to-End User Journey Health', () => {
     test('homepage loads with all critical sections visible', async ({ page }) => {
-      await page.goto('/', { waitUntil: 'networkidle', timeout: 30000 });
+      await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 30000 });
 
       const main = page.getByRole('main');
       await expect(main).toBeVisible({ timeout: 15000 });

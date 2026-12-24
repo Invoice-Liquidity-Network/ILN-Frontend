@@ -30,13 +30,23 @@ vi.mock('@tanstack/react-query', () => ({
   useQueryClient: () => queryClientMock,
 }));
 
-const { getAllInvoicesMock, getInvoiceMock, fundInvoiceMock, submitSignedTransactionMock } =
-  vi.hoisted(() => ({
-    getAllInvoicesMock: vi.fn(),
-    getInvoiceMock: vi.fn(),
-    fundInvoiceMock: vi.fn(),
-    submitSignedTransactionMock: vi.fn(),
-  }));
+const {
+  getAllInvoicesMock,
+  getInvoiceMock,
+  fundInvoiceMock,
+  submitSignedTransactionMock,
+  executeMock,
+} = vi.hoisted(() => ({
+  getAllInvoicesMock: vi.fn(),
+  getInvoiceMock: vi.fn(),
+  fundInvoiceMock: vi.fn(),
+  submitSignedTransactionMock: vi.fn(),
+  executeMock: vi.fn(),
+}));
+
+vi.mock('@/hooks/useTransaction', () => ({
+  useTransaction: () => ({ execute: executeMock, loading: false, error: null }),
+}));
 
 vi.mock('@/utils/soroban', () => ({
   getAllInvoices: getAllInvoicesMock,
@@ -78,6 +88,7 @@ describe('useInvoices query hook', () => {
     getInvoiceMock.mockReset();
     fundInvoiceMock.mockReset();
     submitSignedTransactionMock.mockReset();
+    executeMock.mockReset();
     walletState.address = 'GLPADDRESS';
     walletState.signTx = vi.fn();
     addToastMock.mockClear();
@@ -113,26 +124,34 @@ describe('useInvoices query hook', () => {
     expect(getInvoiceMock).toHaveBeenCalledWith(9n);
   });
 
-  it('optimistically funds invoices and invalidates the invoice list after success', async () => {
-    const previous = [
-      { id: 5n, status: 'Pending' },
-      { id: 6n, status: 'Pending' },
-    ];
-    queryClientMock.getQueryData.mockReturnValue(previous);
-    let updater: any;
-    queryClientMock.setQueryData.mockImplementation((_key, fn) => {
-      updater = fn;
-    });
-
-    const config = useMutationMock.mock.calls[0]?.[0] ?? (() => undefined);
+  it('builds the funding transaction and submits it through useTransaction', async () => {
+    fundInvoiceMock.mockResolvedValue('unsigned-tx');
+    executeMock.mockResolvedValue({ ok: true, result: 'tx-hash' });
     renderHook(() => useFundInvoice());
     const mutationConfig = useMutationMock.mock.calls[0][0];
-    const context = await mutationConfig.onMutate(5n);
-    expect(queryClientMock.cancelQueries).toHaveBeenCalledWith({ queryKey: invoiceKeys.all });
-    expect(context).toEqual({ previousInvoices: previous });
-    expect(updater(previous)).toEqual([
-      { id: 5n, status: 'Funded' },
-      { id: 6n, status: 'Pending' },
-    ]);
+
+    const result = await mutationConfig.mutationFn(5n);
+    expect(fundInvoiceMock).toHaveBeenCalledWith('GLPADDRESS', 5n);
+    expect(executeMock).toHaveBeenCalledWith('unsigned-tx', {
+      expectedAction: 'fund_invoice',
+      idempotencyKey: 'fund:5:GLPADDRESS',
+    });
+    expect(result).toBe('tx-hash');
+  });
+
+  it('rejects with the execution error when transaction submission fails', async () => {
+    fundInvoiceMock.mockResolvedValue('unsigned-tx');
+    executeMock.mockResolvedValue({ ok: false, error: 'insufficient balance' });
+    renderHook(() => useFundInvoice());
+    const mutationConfig = useMutationMock.mock.calls[0][0];
+
+    await expect(mutationConfig.mutationFn(5n)).rejects.toThrow('insufficient balance');
+  });
+
+  it('invalidates the invoice list after settlement', () => {
+    renderHook(() => useFundInvoice());
+    const mutationConfig = useMutationMock.mock.calls[0][0];
+    mutationConfig.onSettled();
+    expect(queryClientMock.invalidateQueries).toHaveBeenCalledWith({ queryKey: invoiceKeys.all });
   });
 });

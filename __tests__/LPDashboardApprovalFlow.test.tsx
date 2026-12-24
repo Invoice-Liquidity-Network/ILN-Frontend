@@ -23,19 +23,26 @@ const getAllInvoices = vi.fn();
 const getUsdcAllowance = vi.fn();
 
 // LPDashboard reads its rows through useInvoices (react-query).
-vi.mock('@/hooks/useInvoices', () => ({
-  useInvoices: () => ({
-    data: [mockInvoice],
-    isLoading: false,
-    dataUpdatedAt: Date.now(),
-    refetch: vi.fn(),
-  }),
-  useFundInvoice: () => ({ mutate: vi.fn(), isPending: false }),
+vi.mock('@/hooks/queries', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/hooks/queries')>();
+  return {
+    ...actual,
+    useInvoices: () => ({
+      data: [mockInvoice],
+      isLoading: false,
+      dataUpdatedAt: Date.now(),
+      refetch: vi.fn(),
+    }),
+  };
+});
+
+vi.mock('@/hooks/usePayerScores', () => ({
+  usePayerScores: () => ({ scores: new Map(), risks: new Map(), loading: false }),
 }));
 
 vi.mock('@/context/WalletContext', () => ({
   useWallet: () => ({
-    address: 'GCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC6',
+    address: 'GDH4NPGHGUTWQV55OKVVZNVUZ6FG6BDFGVWKJODUJPQGJTMAAGCI3KI6',
     isConnected: true,
     connect: vi.fn(),
     signTx: vi.fn(),
@@ -59,16 +66,23 @@ vi.mock('@/hooks/useApprovedTokens', () => ({
   }),
 }));
 
-vi.mock('@/utils/soroban', () => ({
-  getInsurancePoolInfo: vi.fn(async () => null),
-  isEnrolledInInsurance: vi.fn(async () => false),
-  getAllInvoices: (...args: unknown[]) => getAllInvoices(...args),
-  getTokenAllowance: (...args: unknown[]) => getUsdcAllowance(...args),
-  buildApproveTokenTransaction: vi.fn(),
-  fundInvoice: vi.fn(),
-  submitSignedTransaction: vi.fn(),
-  getPayerScoresBatch: vi.fn(async () => new Map()),
-}));
+vi.mock('@/utils/soroban', async () => {
+  const actual = await vi.importActual<typeof import('@/utils/soroban')>('@/utils/soroban');
+  return {
+    ...actual,
+    getInsurancePoolInfo: vi.fn(async () => null),
+    getInsurancePoolHealth: vi.fn(async () => null),
+    isEnrolledInInsurance: vi.fn(async () => false),
+    getAllInvoices: (...args: unknown[]) => getAllInvoices(...args),
+    getTokenAllowance: (...args: unknown[]) => getUsdcAllowance(...args),
+    buildApproveTokenTransaction: vi.fn(),
+    fundInvoice: vi.fn(),
+    submitSignedTransaction: vi.fn(),
+    getPayerScoresBatch: vi.fn(async () => new Map()),
+    getPayerScore: vi.fn(async () => null),
+    getMinPayerReputation: vi.fn(async () => null),
+  };
+});
 
 describe('LPDashboard approval flow', () => {
   beforeEach(() => {

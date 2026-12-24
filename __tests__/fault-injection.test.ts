@@ -29,26 +29,22 @@ afterEach(() => {
 });
 
 describe('fault injection: RPC contract-call sites', () => {
-  it('falls back to mock proposals when RPC returns 500', async () => {
+  it('reports a governance read error when RPC returns 500', async () => {
     server.use(injectRpcFault(500));
-    const proposals = await fetchProposals();
-    expect(proposals.length).toBeGreaterThan(0);
-    expect(proposals[0]).toHaveProperty('title');
+    await expect(fetchProposals()).rejects.toThrow(/GOVERNANCE_READ_UNAVAILABLE/);
   });
 
-  it('falls back to mock proposals when RPC returns malformed non-JSON response', async () => {
+  it('reports a governance read error when RPC returns malformed non-JSON response', async () => {
     server.use(injectRpcMalformed());
-    const proposals = await fetchProposals();
-    expect(proposals.length).toBeGreaterThan(0);
+    await expect(fetchProposals()).rejects.toThrow(/GOVERNANCE_READ_UNAVAILABLE/);
   });
 
-  it('falls back to mock proposals when RPC is unreachable (network error)', async () => {
+  it('reports a governance read error when RPC is unreachable (network error)', async () => {
     server.use(injectRpcNetworkError());
-    const proposals = await fetchProposals();
-    expect(proposals.length).toBeGreaterThan(0);
+    await expect(fetchProposals()).rejects.toThrow(/GOVERNANCE_READ_UNAVAILABLE/);
   });
 
-  it('does not crash while the RPC endpoint is unresponsive (timeout)', async () => {
+  it('reports a governance read error without hanging while the RPC endpoint times out', async () => {
     server.use(injectRpcTimeout(60_000));
     vi.useFakeTimers();
 
@@ -68,7 +64,7 @@ describe('fault injection: RPC contract-call sites', () => {
 
     await vi.advanceTimersByTimeAsync(60_000);
     await race;
-    expect(settled).toBe('resolved');
+    expect(settled).toBe('rejected');
   });
 
   it('returns 0 (graceful fallback) when RPC fails during quorum threshold fetch', async () => {

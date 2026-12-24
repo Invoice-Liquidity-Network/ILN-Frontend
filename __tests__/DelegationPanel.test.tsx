@@ -72,7 +72,7 @@ describe('DelegationPanel', () => {
       if (typeof action === 'function') {
         await action();
       }
-      return true;
+      return { ok: true, result: 'tx-hash' };
     });
     (useTransaction as any).mockReturnValue({
       execute: mockExecute,
@@ -104,11 +104,7 @@ describe('DelegationPanel', () => {
 
     await waitFor(() => {
       expect(resolveStellarAddressFromName).toHaveBeenCalledWith('alice*stellar.org');
-      expect(
-        screen.getByText(
-          new RegExp(`Ready to delegate to ${RESOLVED_DELEGATE.slice(0, 12)}`)
-        )
-      ).toBeDefined();
+      expect(screen.getByText(RESOLVED_DELEGATE)).toBeDefined();
     });
   });
 
@@ -128,7 +124,7 @@ describe('DelegationPanel', () => {
   });
 
   it('handles delegation flow', async () => {
-    mockExecute.mockResolvedValue(true);
+    mockExecute.mockResolvedValue({ ok: true });
     render(<DelegationPanel />);
 
     const input = screen.getByPlaceholderText(/Stellar address/);
@@ -141,13 +137,15 @@ describe('DelegationPanel', () => {
 
     await waitFor(() => {
       expect(mockExecute).toHaveBeenCalled();
-      expect(screen.getByText(new RegExp(`Delegating to ${VALID_DELEGATE.slice(0, 6)}`))).toBeDefined();
+      expect(
+        screen.getByText(new RegExp(`Delegating to ${VALID_DELEGATE.slice(0, 6)}`))
+      ).toBeDefined();
       expect(screen.getByText(/Undelegate/)).toBeDefined();
     });
   });
 
   it('handles undelegation flow', async () => {
-    mockExecute.mockResolvedValue(true);
+    mockExecute.mockResolvedValue({ ok: true });
     render(<DelegationPanel />);
 
     // First delegate

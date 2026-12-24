@@ -221,7 +221,9 @@ export class RpcClient {
       }
     }
 
-    throw lastError instanceof Error ? lastError : new Error(`RPC ${method} failed on all endpoints.`);
+    throw lastError instanceof Error
+      ? lastError
+      : new Error(`RPC ${method} failed on all endpoints.`);
   }
 
   /** Runs a write on the pinned endpoint only; writes never fail over. */
@@ -264,6 +266,10 @@ export class RpcClient {
 
   async getFeeStats() {
     return this.read('getFeeStats', (server) => server.getFeeStats(), RPC_READ_TIMEOUT_MS);
+  }
+
+  async getEvents(request: Parameters<rpc.Server['getEvents']>[0]) {
+    return this.read('getEvents', (server) => server.getEvents(request), RPC_READ_TIMEOUT_MS);
   }
 
   async simulateTransaction(tx: Transaction) {

@@ -128,7 +128,7 @@ describe('neutralizeSpreadsheetFormula', () => {
     ['=HYPERLINK("http://evil.example","Pay here")'],
     ['=1+1'],
     ['+SUM(A1:A9)'],
-    ['-2+3+cmd|\' /C calc\'!A0'],
+    ["-2+3+cmd|' /C calc'!A0"],
     ['@SUM(A1)'],
     ['\t=1+1'],
     ['\r=1+1'],
@@ -169,22 +169,19 @@ describe('neutralizeSpreadsheetFormula', () => {
 
 describe('formatAsCSV formula injection hardening (#1414)', () => {
   it('serializes a malicious counterparty name as inert text', () => {
-    const csv = formatAsCSV([{ payer: '=HYPERLINK("http://evil.example","x")', amount: 10 }], [
-      'payer',
-      'amount',
-    ]);
-    // Leading quote neutralizes the formula; embedded quotes are still escaped.
-    expect(csv).toBe(
-      'payer,amount\n"\'=HYPERLINK(""http://evil.example"",""x"")","10"'
+    const csv = formatAsCSV(
+      [{ payer: '=HYPERLINK("http://evil.example","x")', amount: 10 }],
+      ['payer', 'amount']
     );
+    // Leading quote neutralizes the formula; embedded quotes are still escaped.
+    expect(csv).toBe('payer,amount\n"\'=HYPERLINK(""http://evil.example"",""x"")","10"');
   });
 
   it('keeps negative numbers and numeric strings numeric', () => {
-    const csv = formatAsCSV([{ net: -1250.5, netText: '-1250.50', big: BigInt(-7) }], [
-      'net',
-      'netText',
-      'big',
-    ]);
+    const csv = formatAsCSV(
+      [{ net: -1250.5, netText: '-1250.50', big: BigInt(-7) }],
+      ['net', 'netText', 'big']
+    );
     expect(csv).toBe('net,netText,big\n"-1250.5","-1250.50","-7"');
   });
 

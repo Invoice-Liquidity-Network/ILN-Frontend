@@ -15,8 +15,7 @@ import type { ProtocolFeedItem } from '@/utils/protocol-feed';
  */
 export function filterConfirmedFeedItems(items: ProtocolFeedItem[]): ProtocolFeedItem[] {
   return items.filter(
-    (item) =>
-      item.confirmationStatus === undefined || item.confirmationStatus === 'rpc_confirmed'
+    (item) => item.confirmationStatus === undefined || item.confirmationStatus === 'rpc_confirmed'
   );
 }
 

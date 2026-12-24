@@ -20,7 +20,7 @@ vi.mock('@/context/ToastContext', () => ({
 
 const invoices = [{ id: 1n, status: 'Funded' }];
 const useInvoicesMock = vi.fn(() => ({ data: invoices }));
-vi.mock('@/hooks/useInvoices', () => ({
+vi.mock('@/hooks/queries', () => ({
   useInvoices: () => useInvoicesMock(),
 }));
 

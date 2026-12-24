@@ -11,13 +11,13 @@ This repository (ILN-Frontend) does not own `docs/mainnet-launch-checklist.md` i
 
 ## Proposed backend change
 
-| Field | Value |
-| --- | --- |
-| Repository | `Invoice-Liquidity-Network/ILN-Smart-Contract` |
-| File | `docs/mainnet-launch-checklist.md` |
-| Target branch | `dev` (the backend repository's working branch) |
-| Suggested commit message | `docs: cross-link mainnet launch checklist to the frontend readiness checklist` |
-| Insertion point | End of the `Documentation` section table, immediately after the "User-facing launch notes" row |
+| Field                    | Value                                                                                          |
+| ------------------------ | ---------------------------------------------------------------------------------------------- |
+| Repository               | `Invoice-Liquidity-Network/ILN-Smart-Contract`                                                 |
+| File                     | `docs/mainnet-launch-checklist.md`                                                             |
+| Target branch            | `dev` (the backend repository's working branch)                                                |
+| Suggested commit message | `docs: cross-link mainnet launch checklist to the frontend readiness checklist`                |
+| Insertion point          | End of the `Documentation` section table, immediately after the "User-facing launch notes" row |
 
 Add the following row to the `Documentation` section table:
 

@@ -79,8 +79,8 @@ export default function GovernanceCapsBanner({
               </span>
             </div>
             <p className="mt-1 text-xs text-on-surface-variant leading-relaxed">
-              To ensure stability during mainnet launch, temporary TVL and per-invoice thresholds are
-              enforced. These parameters can be expanded through governance proposals.
+              To ensure stability during mainnet launch, temporary TVL and per-invoice thresholds
+              are enforced. These parameters can be expanded through governance proposals.
             </p>
             <div className="mt-2.5 flex flex-wrap gap-4 text-xs font-medium">
               {hasMaxInvoiceCap && (

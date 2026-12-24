@@ -29,6 +29,7 @@ interface DeviceSettings {
   minReputation: number;
   /** Applies only while `minReputation` is above zero. */
   unknownPayerPolicy: UnknownPayerPolicy;
+  requireOracleVerification: boolean;
 }
 
 interface LPSettings extends DeviceSettings {
@@ -38,6 +39,7 @@ interface LPSettings extends DeviceSettings {
 const DEFAULT_DEVICE_SETTINGS: DeviceSettings = {
   minReputation: 0,
   unknownPayerPolicy: 'include',
+  requireOracleVerification: false,
 };
 
 const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
@@ -61,8 +63,7 @@ function cloneDefaultNotificationPreferences(): NotificationPreferences {
 }
 
 function normalizeNotificationPreferences(raw: unknown): NotificationPreferences {
-  const source =
-    raw && typeof raw === 'object' ? (raw as Partial<NotificationPreferences>) : {};
+  const source = raw && typeof raw === 'object' ? (raw as Partial<NotificationPreferences>) : {};
   const rawCategories =
     source.categories && typeof source.categories === 'object'
       ? (source.categories as Record<string, unknown>)
@@ -112,6 +113,9 @@ function serializeDeviceSettings(settings: DeviceSettings): Record<string, unkno
   if (settings.unknownPayerPolicy !== 'include') {
     payload.unknownPayerPolicy = settings.unknownPayerPolicy;
   }
+  if (settings.requireOracleVerification) {
+    payload.requireOracleVerification = true;
+  }
   return payload;
 }
 
@@ -126,6 +130,7 @@ function loadDeviceSettings(): DeviceSettings {
         ? parsed.minReputation
         : 0;
     const unknownPayerPolicy = normalizeUnknownPayerPolicy(parsed?.unknownPayerPolicy);
+    const requireOracleVerification = parsed?.requireOracleVerification === true;
 
     // Legacy versions wrote notification preferences (including email) to
     // this global key. They are not tied to a wallet, so they are ignored
@@ -134,14 +139,20 @@ function loadDeviceSettings(): DeviceSettings {
       try {
         localStorage.setItem(
           SETTINGS_KEY,
-          JSON.stringify(serializeDeviceSettings({ minReputation, unknownPayerPolicy }))
+          JSON.stringify(
+            serializeDeviceSettings({
+              minReputation,
+              unknownPayerPolicy,
+              requireOracleVerification,
+            })
+          )
         );
       } catch (e) {
         console.error('Failed to migrate LP settings', e);
       }
     }
 
-    return { minReputation, unknownPayerPolicy };
+    return { minReputation, unknownPayerPolicy, requireOracleVerification };
   } catch (e) {
     console.error('Failed to load LP settings', e);
     return { ...DEFAULT_DEVICE_SETTINGS };
@@ -184,6 +195,10 @@ export function useLPSettings() {
           detail.unknownPayerPolicy === 'exclude' || detail.unknownPayerPolicy === 'include'
             ? detail.unknownPayerPolicy
             : current.unknownPayerPolicy,
+        requireOracleVerification:
+          typeof detail.requireOracleVerification === 'boolean'
+            ? detail.requireOracleVerification
+            : current.requireOracleVerification,
       };
       deviceSettingsRef.current = next;
       setDeviceSettings(next);
@@ -232,6 +247,7 @@ export function useLPSettings() {
     () => ({
       minReputation: deviceSettings.minReputation,
       unknownPayerPolicy: deviceSettings.unknownPayerPolicy,
+      requireOracleVerification: deviceSettings.requireOracleVerification,
       notificationPreferences: activeNotificationPreferences,
     }),
     [deviceSettings, activeNotificationPreferences]
@@ -253,7 +269,8 @@ export function useLPSettings() {
       const current = deviceSettingsRef.current;
       const next: DeviceSettings = {
         minReputation:
-          typeof newSettings.minReputation === 'number' && Number.isFinite(newSettings.minReputation)
+          typeof newSettings.minReputation === 'number' &&
+          Number.isFinite(newSettings.minReputation)
             ? newSettings.minReputation
             : current.minReputation,
         unknownPayerPolicy:
@@ -261,6 +278,10 @@ export function useLPSettings() {
           newSettings.unknownPayerPolicy === 'include'
             ? newSettings.unknownPayerPolicy
             : current.unknownPayerPolicy,
+        requireOracleVerification:
+          typeof newSettings.requireOracleVerification === 'boolean'
+            ? newSettings.requireOracleVerification
+            : current.requireOracleVerification,
       };
       saveDeviceSettings(next);
     },

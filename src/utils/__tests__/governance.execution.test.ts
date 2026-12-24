@@ -85,13 +85,13 @@ describe('Issue #1038: on-chain proposal execution flow', () => {
   });
 
   it('blocks wallet signing prompt and throws if simulation fails', async () => {
-    const stub = createGovernanceRpcStub({ simulation: 'failed' });
+    const stub = createGovernanceRpcStub({ simulationError: 'HostError: Error(Contract, #1)' });
     const signTx = passthroughSignTx();
 
     await expect(
       executeProposal(3, SIGNER, signTx, governanceWriteOptions(stub))
     ).rejects.toMatchObject({
-      code: 'SIMULATION_FAILED',
+      code: 'SIMULATION_CONTRACT_ERROR',
     });
 
     expect(signTx).not.toHaveBeenCalled();
@@ -135,7 +135,9 @@ describe('Issue #1038: on-chain proposal execution flow', () => {
 
   it('handles wallet cancellation explicitly without network submission', async () => {
     const stub = createGovernanceRpcStub();
-    const decliningSignTx = vi.fn().mockRejectedValue(new Error('User declined transaction signature'));
+    const decliningSignTx = vi
+      .fn()
+      .mockRejectedValue(new Error('User declined transaction signature'));
 
     await expect(
       executeProposal(3, SIGNER, decliningSignTx, governanceWriteOptions(stub))

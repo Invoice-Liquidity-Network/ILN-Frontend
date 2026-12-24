@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useTokenPrice } from '@/hooks/useTokenPrice';
-import { getMinimumDueDate, getYieldPreview, type InvoiceFormValues } from '@/utils/invoiceSubmission';
+import { getMinimumDueDate, type InvoiceFormValues } from '@/utils/invoiceSubmission';
 import {
   formatAmountEntryPreview,
   getTokenInputDecimals,
@@ -154,10 +154,7 @@ export default function SubmitStepDetails({
             inputMode="decimal"
           />
           {selectedToken?.symbol === 'XLM' ? (
-            <p
-              className="mt-2 text-xs text-on-surface-variant"
-              data-testid="xlm-amount-note"
-            >
+            <p className="mt-2 text-xs text-on-surface-variant" data-testid="xlm-amount-note">
               {getXlmPrecisionNote()}
             </p>
           ) : null}
@@ -180,9 +177,7 @@ export default function SubmitStepDetails({
                 maximumFractionDigits: 2,
               })}{' '}
               USD
-              <span className="ml-1 text-on-surface-variant/60">
-                · Price is approximate
-              </span>
+              <span className="ml-1 text-on-surface-variant/60">· Price is approximate</span>
             </p>
           ) : null}
         </Field>

@@ -1,3 +1,4 @@
+/* eslint-disable no-console -- CLI script: stdout is its interface. */
 import { execFileSync } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';

@@ -20,15 +20,19 @@ import LPDashboard from '../LPDashboard';
 
 // ─── Module mocks ─────────────────────────────────────────────────────────────
 
-vi.mock('../../hooks/useInvoices', () => ({
-  useInvoices: vi.fn(),
-  useFundInvoice: vi.fn(() => ({
-    mutate: vi.fn(),
-    isPending: false,
-  })),
-}));
+vi.mock('@/hooks/queries', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/hooks/queries')>();
+  return {
+    ...actual,
+    useInvoices: vi.fn(),
+    useFundInvoice: vi.fn(() => ({
+      mutate: vi.fn(),
+      isPending: false,
+    })),
+  };
+});
 
-import { useInvoices } from '@/hooks/useInvoices';
+import { useInvoices } from '@/hooks/queries';
 
 vi.mock('@stellar/freighter-api', () => ({
   isConnected: vi.fn().mockResolvedValue(false),
@@ -60,6 +64,9 @@ const getTokenAllowance = vi.fn();
 
 vi.mock('../../utils/soroban', () => ({
   getInsurancePoolInfo: vi.fn(async () => null),
+  getInsurancePoolHealth: vi.fn(async () => null),
+  getLPInsuranceStatus: vi.fn(async () => false),
+  getMinPayerReputation: vi.fn(async () => null),
   isEnrolledInInsurance: vi.fn(async () => false),
   getAllInvoices: (...args: unknown[]) => getAllInvoices(...args),
   getTokenAllowance: (...args: unknown[]) => getTokenAllowance(...args),
@@ -68,6 +75,10 @@ vi.mock('../../utils/soroban', () => ({
   submitSignedTransaction: vi.fn(),
   claimDefault: vi.fn(),
   getPayerScoresBatch: vi.fn().mockResolvedValue(new Map()),
+}));
+
+vi.mock('@/hooks/usePayerScores', () => ({
+  usePayerScores: () => ({ scores: new Map(), risks: new Map(), loading: false }),
 }));
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────

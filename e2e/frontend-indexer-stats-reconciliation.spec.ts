@@ -116,16 +116,23 @@ test.describe('Frontend-Indexer Stats Reconciliation', () => {
       }
 
       await expect(staleBanner).toContainText(/540,000/);
-      await expect(page.getByText(/Live overview of the Invoice Liquidity Network/i)).toHaveCount(0);
+      await expect(page.getByText(/Live overview of the Invoice Liquidity Network/i)).toHaveCount(
+        0
+      );
     });
   });
 
   test.describe('Protocol Stats Page (Live Indexer + RPC)', () => {
+    test.skip(
+      !process.env.NEXT_PUBLIC_INDEXER_URL,
+      'Skipped: live indexer reconciliation requires NEXT_PUBLIC_INDEXER_URL'
+    );
+
     test('rendered stats reconcile to indexer API and RPC ledger point', async ({
       page,
       request,
     }) => {
-      await page.goto('/stats', { waitUntil: 'networkidle', timeout: 30000 });
+      await page.goto('/stats', { waitUntil: 'domcontentloaded', timeout: 30000 });
 
       const main = page.getByRole('main');
       await expect(main).toBeVisible({ timeout: 15000 });
@@ -254,7 +261,7 @@ test.describe('Frontend-Indexer Stats Reconciliation', () => {
 
   test.describe('Leaderboard Page', () => {
     test('rendered leaderboard data matches indexer API rankings', async ({ page, request }) => {
-      await page.goto('/leaderboard', { waitUntil: 'networkidle', timeout: 30000 });
+      await page.goto('/leaderboard', { waitUntil: 'domcontentloaded', timeout: 30000 });
 
       const main = page.getByRole('main');
       await expect(main).toBeVisible({ timeout: 15000 });
@@ -303,7 +310,7 @@ test.describe('Frontend-Indexer Stats Reconciliation', () => {
 
   test.describe('Dashboard Stats', () => {
     test('dashboard metrics match indexer user-specific API response', async ({ page }) => {
-      await page.goto('/dashboard', { waitUntil: 'networkidle', timeout: 30000 });
+      await page.goto('/dashboard', { waitUntil: 'domcontentloaded', timeout: 30000 });
 
       const pageContent = await page.content();
 
@@ -328,7 +335,7 @@ test.describe('Frontend-Indexer Stats Reconciliation', () => {
 
   test.describe('Marketplace Invoice Listings', () => {
     test('marketplace invoice counts match indexer listings API', async ({ page, request }) => {
-      await page.goto('/marketplace', { waitUntil: 'networkidle', timeout: 30000 });
+      await page.goto('/marketplace', { waitUntil: 'domcontentloaded', timeout: 30000 });
 
       const main = page.getByRole('main');
       await expect(main).toBeVisible({ timeout: 15000 });
@@ -371,7 +378,7 @@ test.describe('Frontend-Indexer Stats Reconciliation', () => {
 
   test.describe('Data Transformation Validation', () => {
     test('numeric formatting preserves precision without rounding errors', async ({ page }) => {
-      await page.goto('/stats', { waitUntil: 'networkidle', timeout: 30000 });
+      await page.goto('/stats', { waitUntil: 'domcontentloaded', timeout: 30000 });
 
       const allNumbers = page.locator('text=/\\$?[\\d,]+\\.\\d{2}/', { hasText: /\d/ });
       const count = await allNumbers.count();

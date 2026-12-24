@@ -75,9 +75,7 @@ function isTokenAllowed(token: Partial<TokenLike> & TokenAvailability): boolean 
 }
 
 function getUnavailableReason(token: Partial<TokenLike> & TokenAvailability): string {
-  return (
-    token.unavailableReason ?? 'This token is not currently available for ILN invoices.'
-  );
+  return token.unavailableReason ?? 'This token is not currently available for ILN invoices.';
 }
 
 function chooseSelectedToken(tokens: TokenLike[], value: string) {

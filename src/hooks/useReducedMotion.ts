@@ -1,6 +1,5 @@
 'use client';
 
-import { useEffect, useState } from 'react';
 import useMediaQuery from './useMediaQuery';
 
 /** Media query that matches when the user has requested reduced motion. */

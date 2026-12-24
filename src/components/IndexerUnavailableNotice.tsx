@@ -76,9 +76,7 @@ export default function IndexerUnavailableNotice({
         {config.icon}
       </span>
       <p className="font-medium text-on-surface">{config.title(dataSource)}</p>
-      <p className="mt-1 text-sm text-on-surface-variant">
-        {config.description(dataSource)}
-      </p>
+      <p className="mt-1 text-sm text-on-surface-variant">{config.description(dataSource)}</p>
       {detail ? <p className="mt-2 text-xs text-on-surface-variant/70">{detail}</p> : null}
       {onRetry && (
         <button

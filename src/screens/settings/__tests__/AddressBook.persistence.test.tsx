@@ -33,9 +33,13 @@ vi.mock('@/context/ToastContext', () => ({
   useToast: () => ({ addToast: vi.fn(() => 'toast-id'), updateToast: vi.fn() }),
 }));
 
+const ALICE_ADDRESS = 'GAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQDZ7H';
+const BOB_ADDRESS = 'GABAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEJXA';
+const ALICE_NEW_ADDRESS = 'GABQGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQHGPC';
+
 const seedEntries = [
-  { id: 'a', address: 'GALICEADDRESS1234567890', nickname: 'Alice' },
-  { id: 'b', address: 'GBOBADDRESS12345678901', nickname: 'Bob' },
+  { id: 'a', address: ALICE_ADDRESS, nickname: 'Alice' },
+  { id: 'b', address: BOB_ADDRESS, nickname: 'Bob' },
 ];
 
 function storedEntries() {
@@ -50,27 +54,29 @@ describe('AddressBookPage inline edit persistence', () => {
     localStorage.setItem(LEGACY_STORAGE_KEY, JSON.stringify(seedEntries));
   });
 
-  it('persists an edited entry to localStorage and shows it after a remount', () => {
+  it('persists an edited entry to localStorage and shows it after a remount', async () => {
     const { unmount } = render(<AddressBookPage />);
+    await screen.findByText('Alice');
+    await screen.findByText('Bob');
 
     fireEvent.click(screen.getAllByTitle('addressBook.edit')[0]);
     fireEvent.change(screen.getByLabelText('addressBook.editAddressLabel'), {
-      target: { value: 'GALICENEWADDRESSAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA6543' },
+      target: { value: ALICE_NEW_ADDRESS },
     });
     fireEvent.change(screen.getByLabelText('addressBook.editNicknameLabel'), {
       target: { value: 'Alice Treasury' },
     });
     fireEvent.click(screen.getByText('addressBook.save'));
 
-    // Rendered list reflects the edit immediately.
-    expect(screen.getByText('Alice Treasury')).toBeInTheDocument();
+    // Rendered list reflects the edit after the async save resolves.
+    expect(await screen.findByText('Alice Treasury')).toBeInTheDocument();
     expect(screen.queryByText('Alice')).not.toBeInTheDocument();
 
     // Storage holds the new values; id and untouched entries are preserved.
     expect(storedEntries()).toEqual([
       {
         id: 'a',
-        address: 'GALICENEWADDRESSAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA6543',
+        address: ALICE_NEW_ADDRESS,
         nickname: 'Alice Treasury',
       },
       seedEntries[1],
@@ -79,13 +85,14 @@ describe('AddressBookPage inline edit persistence', () => {
     // A fresh mount reads the edited entry back out of storage.
     unmount();
     render(<AddressBookPage />);
-    expect(screen.getByText('Alice Treasury')).toBeInTheDocument();
-    expect(screen.getByText('GALICE...6543')).toBeInTheDocument();
+    expect(await screen.findByText('Alice Treasury')).toBeInTheDocument();
+    expect(screen.getByText('GABQGA...HGPC')).toBeInTheDocument();
     expect(screen.getByText('Bob')).toBeInTheDocument();
   });
 
-  it('leaves storage untouched when an edit is cancelled', () => {
+  it('leaves storage untouched when an edit is cancelled', async () => {
     render(<AddressBookPage />);
+    await screen.findByText('Bob');
 
     fireEvent.click(screen.getAllByTitle('addressBook.edit')[1]);
     fireEvent.change(screen.getByLabelText('addressBook.editNicknameLabel'), {

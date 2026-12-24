@@ -121,9 +121,7 @@ describe('leaderboard reorg correction handling', () => {
     // Reorg at ledger 101: ev-2 and ev-3 are rolled back; canonical branch has ev-2b for GALPHA.
     const corrected = applyLeaderboardReorg(initial, {
       rollbackToLedger: 101,
-      replacementEvents: [
-        { id: 'ev-2b', ledger: 101, address: 'GALPHA', volume: 300 },
-      ],
+      replacementEvents: [{ id: 'ev-2b', ledger: 101, address: 'GALPHA', volume: 300 }],
     });
 
     expect(corrected.rolledBackCount).toBe(2);

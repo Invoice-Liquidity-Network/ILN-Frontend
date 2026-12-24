@@ -109,7 +109,7 @@ async function dismissMainnetBanner(page: Page) {
 }
 
 async function openWalletModal(page: Page): Promise<Locator> {
-  await page.goto('/', { waitUntil: 'networkidle' });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
   await waitForHydration(page);
   await dismissMainnetBanner(page);
   await page
@@ -227,7 +227,7 @@ async function installFreighterNetworkBridge(page: Page, address: string) {
       window.postMessage(response, window.location.origin);
     };
 
-    window.freighter = true;
+    (window as Window & { freighter?: boolean }).freighter = true;
     window.addEventListener('message', handleRequest);
   }, address);
 }
@@ -235,7 +235,7 @@ async function installFreighterNetworkBridge(page: Page, address: string) {
 test.describe('mobile responsive layout', () => {
   test.slow(); // Increases timeout for all tests in this describe
   test('navigation menu collapses and expands', async ({ page }, testInfo) => {
-    await page.goto('/', { waitUntil: 'networkidle' });
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
     await waitForHydration(page);
     await dismissMainnetBanner(page);
     await page
@@ -317,7 +317,7 @@ test.describe('mobile responsive layout', () => {
         localStorage.setItem('iln_wallet_provider', 'walletconnect');
         localStorage.removeItem('iln_walletconnect_session');
       });
-      await page.goto('/', { waitUntil: 'networkidle' });
+      await page.goto('/', { waitUntil: 'domcontentloaded' });
       await waitForHydration(page);
       await dismissMainnetBanner(page);
       await page
@@ -402,7 +402,9 @@ test.describe('mobile responsive layout', () => {
       await expect
         .poll(() => page.evaluate(() => localStorage.getItem('iln_wallet_address')))
         .toBeNull();
-      expect(await page.evaluate(() => localStorage.getItem('iln_walletconnect_session'))).toBeNull();
+      expect(
+        await page.evaluate(() => localStorage.getItem('iln_walletconnect_session'))
+      ).toBeNull();
       expect(await page.evaluate(() => localStorage.getItem('iln_wallet_provider'))).toBeNull();
 
       // Reload must not restore the previous session.
@@ -494,8 +496,7 @@ test.describe('mobile responsive layout', () => {
       page,
     }) => {
       const pendingKey = 'iln_pending_transactions_v1';
-      const timedOutHash =
-        'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90';
+      const timedOutHash = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90';
       let sendTxCount = 0;
 
       await page.route('**/*soroban*', async (route) => {

@@ -172,29 +172,73 @@ describe('governance – fetchProposals & SDK boundary', () => {
     expect(getProposals).toBe(fetchProposals);
   });
 
-  it('returns an array of proposals on fallback', async () => {
+  it('throws a read error on RPC failure instead of falling back to fabricated proposals', async () => {
+    const mockLedger = vi
+      .spyOn(rpc.Server.prototype, 'getLatestLedger')
+      .mockResolvedValue({ sequence: 50_000 } as never);
+    const mockEvents = vi
+      .spyOn(rpc.Server.prototype, 'getEvents')
+      .mockResolvedValue({ events: [], cursor: '', latestLedger: 50_000 } as never);
     const mockSimulate = vi
       .spyOn(rpc.Server.prototype, 'simulateTransaction')
-      .mockRejectedValueOnce(new Error('RPC Connection Error'));
-    const proposals = await fetchProposals();
-    expect(Array.isArray(proposals)).toBe(true);
-    expect(proposals.length).toBeGreaterThan(0);
-    mockSimulate.mockRestore();
+      .mockRejectedValue(new Error('RPC Connection Error'));
+    try {
+      await expect(fetchProposals()).rejects.toMatchObject({
+        code: 'GOVERNANCE_READ_UNAVAILABLE',
+      });
+    } finally {
+      mockSimulate.mockRestore();
+      mockEvents.mockRestore();
+      mockLedger.mockRestore();
+    }
   });
 
   it('each proposal has required fields', async () => {
-    const mockSimulate = vi
-      .spyOn(rpc.Server.prototype, 'simulateTransaction')
-      .mockRejectedValueOnce(new Error('Simulate Error'));
-    const proposals = await fetchProposals();
-    for (const proposal of proposals) {
-      expect(proposal).toHaveProperty('id');
-      expect(proposal).toHaveProperty('title');
-      expect(proposal).toHaveProperty('status');
-      expect(proposal).toHaveProperty('votesFor');
-      expect(proposal).toHaveProperty('votesAgainst');
+    const mockLedger = vi
+      .spyOn(rpc.Server.prototype, 'getLatestLedger')
+      .mockResolvedValue({ sequence: 50_000 } as never);
+    const mockEvents = vi
+      .spyOn(rpc.Server.prototype, 'getEvents')
+      .mockResolvedValue({ events: [], cursor: '', latestLedger: 50_000 } as never);
+    const mockSimulate = vi.spyOn(rpc.Server.prototype, 'simulateTransaction').mockResolvedValue({
+      error: undefined,
+      transactionData: {} as any,
+      minResourceFee: '100',
+      events: [],
+      result: {
+        retval: nativeToScVal([
+          {
+            id: 10,
+            title: 'On-Chain Governance Proposal',
+            description: 'Proposal description from Soroban contract',
+            type: { ParameterUpdate: [] },
+            status: { Rejected: [] },
+            proposer: SIGNER,
+            created_at: 1700000000,
+            voting_starts_at: 1700000000,
+            voting_ends_at: 1700864000,
+            votes_for: 1000,
+            votes_against: 2500,
+            quorum_required: 500,
+          },
+        ]),
+      },
+    } as any);
+    try {
+      const proposals = await fetchProposals();
+      expect(proposals.length).toBeGreaterThan(0);
+      for (const proposal of proposals) {
+        expect(proposal).toHaveProperty('id');
+        expect(proposal).toHaveProperty('title');
+        expect(proposal).toHaveProperty('status');
+        expect(proposal).toHaveProperty('votesFor');
+        expect(proposal).toHaveProperty('votesAgainst');
+      }
+    } finally {
+      mockSimulate.mockRestore();
+      mockEvents.mockRestore();
+      mockLedger.mockRestore();
     }
-    mockSimulate.mockRestore();
   });
 });
 
@@ -268,30 +312,68 @@ describe('governance – parseProposalStatus & contract parsers', () => {
       votesFor: 300,
       votesAgainst: 150,
     });
-    expect(() => parseProposalFromNative({ id: 0, status: { Active: [] }, type: 'TextProposal' })).toThrow(
-      /invalid proposal identifier/i
-    );
+    expect(() =>
+      parseProposalFromNative({ id: 0, status: { Active: [] }, type: 'TextProposal' })
+    ).toThrow(/invalid proposal identifier/i);
   });
 });
 
 describe('governance – fetchProposal', () => {
+  const proposalNative = {
+    id: 1,
+    title: 'Proposal #1',
+    description: 'On-chain proposal',
+    type: { ParameterUpdate: [] },
+    status: { Active: [] },
+    proposer: SIGNER,
+    created_at: 100,
+    voting_starts_at: 100,
+    voting_ends_at: 200,
+    votes_for: 300,
+    votes_against: 150,
+    quorum_required: 100,
+  };
+
+  function stubProposalRead() {
+    const ledger = vi
+      .spyOn(rpc.Server.prototype, 'getLatestLedger')
+      .mockResolvedValue({ sequence: 50_000 } as never);
+    const events = vi
+      .spyOn(rpc.Server.prototype, 'getEvents')
+      .mockResolvedValue({ events: [], cursor: '', latestLedger: 50_000 } as never);
+    const simulate = vi.spyOn(rpc.Server.prototype, 'simulateTransaction').mockResolvedValue({
+      error: undefined,
+      transactionData: {} as any,
+      minResourceFee: '100',
+      events: [],
+      result: { retval: nativeToScVal([proposalNative]) },
+    } as any);
+    return () => {
+      simulate.mockRestore();
+      events.mockRestore();
+      ledger.mockRestore();
+    };
+  }
+
   it('returns a specific proposal by ID', async () => {
-    vi.useFakeTimers();
-    const p = fetchProposal(1);
-    vi.runAllTimers();
-    const proposal = await p;
-    vi.useRealTimers();
-    expect(proposal).not.toBeNull();
-    expect(proposal?.id).toBe(1);
+    const restore = stubProposalRead();
+    try {
+      const proposal = await fetchProposal(1);
+      expect(proposal).not.toBeNull();
+      expect(proposal?.id).toBe(1);
+    } finally {
+      restore();
+    }
   });
 
   it('returns null for non-existent proposal ID', async () => {
-    vi.useFakeTimers();
-    const p = fetchProposal(9999);
-    vi.runAllTimers();
-    const proposal = await p;
-    vi.useRealTimers();
-    expect(proposal).toBeNull();
+    const restore = stubProposalRead();
+    try {
+      const proposal = await fetchProposal(9999);
+      expect(proposal).toBeNull();
+    } finally {
+      restore();
+    }
   });
 });
 
@@ -756,6 +838,7 @@ describe('governance – simulateProposalEffect', () => {
 describe('governance – mock-backing detection', () => {
   beforeEach(() => {
     vi.useFakeTimers();
+    establishGovernanceTestSession(SIGNER);
     // Earlier suites in this file vote and create proposals with the same
     // signer; without clearing the confirmation cache the detector's run
     // would short-circuit and never reach the contract boundary.
@@ -765,6 +848,7 @@ describe('governance – mock-backing detection', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+    clearGovernanceTestSession();
   });
 
   async function settle<T>(promise: Promise<T>): Promise<T> {
@@ -790,11 +874,6 @@ describe('governance – mock-backing detection', () => {
         sendTransaction: stub.sendTransaction,
         getTransaction: stub.getTransaction,
       },
-      run: () => {
-        establishGovernanceTestSession(SIGNER);
-        return settle(castVote(1, 'For', SIGNER, signTx));
-      },
-      boundaries: { signTx },
     });
     expectMockBackingStatus('castVote', report, 'real');
   });
@@ -823,16 +902,6 @@ describe('governance – mock-backing detection', () => {
       description: 'Probe proposal used by the mock-backing detection test.',
       newValueBps: 40,
     };
-    const report = await detectMockBacking({
-      run: () => createProposal(payload, SIGNER, signTx, governanceWriteOptions(stub)),
-      identify: (result) => result.txHash,
-      boundaries: {
-        signTx,
-        simulateTransaction: stub.simulateTransaction,
-        sendTransaction: stub.sendTransaction,
-      },
-    });
-    expectMockBackingStatus('createProposal', report, 'real');
     try {
       const report = await detectMockBacking({
         run: () => {

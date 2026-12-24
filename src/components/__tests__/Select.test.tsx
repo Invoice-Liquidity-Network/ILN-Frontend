@@ -147,6 +147,7 @@ describe('Select (custom listbox mode)', () => {
   });
 
   it('operates as an uncontrolled component using defaultValue', () => {
+    // eslint-disable-next-line local/no-uncontrolled-defaultvalue -- This test exercises the uncontrolled defaultValue API.
     render(<Select options={options} defaultValue="a" />);
     expect(screen.getByRole('combobox')).toHaveTextContent('Alpha');
     fireEvent.click(screen.getByRole('combobox'));

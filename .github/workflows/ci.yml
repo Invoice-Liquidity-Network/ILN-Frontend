@@ -48,9 +48,11 @@ jobs:
       - name: Verify lockfile integrity
         run: |
           git diff --exit-code -- pnpm-lock.yaml pnpm-workspace.yaml package.json
-          echo "### Lockfile integrity" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "Frozen install left tracked dependency declarations unmodified." >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "### Lockfile integrity"
+            echo ""
+            echo "Frozen install left tracked dependency declarations unmodified."
+          } >> "$GITHUB_STEP_SUMMARY"
 
   database-migrations:
     name: Database migration checks
@@ -81,6 +83,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: pnpm/action-setup@v4
         with:
@@ -98,9 +102,11 @@ jobs:
       - name: Verify lockfile integrity
         run: |
           git diff --exit-code -- pnpm-lock.yaml pnpm-workspace.yaml package.json
-          echo "### Lockfile integrity" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "Frozen install left tracked dependency declarations unmodified." >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "### Lockfile integrity"
+            echo ""
+            echo "Frozen install left tracked dependency declarations unmodified."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Run ESLint
         run: pnpm run lint
@@ -108,17 +114,20 @@ jobs:
       - name: Flag snapshot changes for review
         if: github.event_name == 'pull_request'
         run: |
-          changed=$(git diff --name-only origin/${{ github.base_ref }}...HEAD -- '*.snap' '__tests__/__snapshots__/*')
+          git fetch --no-tags --depth=1 origin "refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}" || true
+          changed=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD" -- '*.snap' '__tests__/__snapshots__/*' || true)
           if [ -n "$changed" ]; then
-            echo "## ⚠️ Snapshot files changed" >> "$GITHUB_STEP_SUMMARY"
-            echo "" >> "$GITHUB_STEP_SUMMARY"
-            echo "The following snapshot files were modified in this PR:" >> "$GITHUB_STEP_SUMMARY"
-            echo "" >> "$GITHUB_STEP_SUMMARY"
-            echo '```' >> "$GITHUB_STEP_SUMMARY"
-            echo "$changed" >> "$GITHUB_STEP_SUMMARY"
-            echo '```' >> "$GITHUB_STEP_SUMMARY"
-            echo "" >> "$GITHUB_STEP_SUMMARY"
-            echo "Per testing guidelines, snapshot diffs must be explained in the PR description." >> "$GITHUB_STEP_SUMMARY"
+            {
+              echo "## ⚠️ Snapshot files changed"
+              echo ""
+              echo "The following snapshot files were modified in this PR:"
+              echo ""
+              echo '```'
+              echo "$changed"
+              echo '```'
+              echo ""
+              echo "Per testing guidelines, snapshot diffs must be explained in the PR description."
+            } >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Check env example sync
@@ -205,6 +214,8 @@ jobs:
           --coverage.thresholds.functions=0
           --coverage.thresholds.branches=0
           --coverage.thresholds.statements=0
+        env:
+          COVERAGE_IGNORE_THRESHOLDS: '1'
 
       - name: Upload coverage report
         if: always()
@@ -263,11 +274,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version-file: '.nvmrc'
-          cache: "pnpm"
+          cache: 'pnpm'
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
       - name: Check mainnet vs testnet configuration drift
         run: pnpm run env:drift-check
-

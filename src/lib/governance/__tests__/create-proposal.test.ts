@@ -10,6 +10,7 @@ import {
   nativeToScVal,
   rpc,
   scValToNative,
+  SorobanDataBuilder,
   type Transaction,
 } from '@stellar/stellar-sdk';
 import { getPendingTransactions } from '@/lib/pending-transactions';
@@ -44,7 +45,7 @@ const context = {
 
 function simulationSuccess() {
   return {
-    transactionData: {},
+    transactionData: new SorobanDataBuilder(),
     minResourceFee: '100',
     events: [],
     latestLedger: 1,

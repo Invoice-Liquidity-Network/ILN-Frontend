@@ -18,6 +18,7 @@ import {
   encryptForStorage,
   decryptFromStorage,
 } from '../../utils/addressBookCrypto';
+import { currentWalletRecordScope, walletRecordKey } from '../../utils/walletRecordStore';
 
 // vi.mock is hoisted above module-level consts, so the address is hoisted too.
 const { TEST_WALLET, OTHER_WALLET } = vi.hoisted(() => ({
@@ -142,10 +143,7 @@ describe('useAddressBook', () => {
     // Pre-populate address book for TEST_WALLET
     const keyA = await deriveKeyFromWalletAddress(TEST_WALLET);
     const entries = [{ id: '1', address: ADDR_A, nickname: 'Alice' }];
-    localStorage.setItem(
-      `iln-address-book-${TEST_WALLET}`,
-      await encryptForStorage(keyA, entries)
-    );
+    localStorage.setItem(`iln-address-book-${TEST_WALLET}`, await encryptForStorage(keyA, entries));
 
     // Switch to the other wallet — it has no data.
     mockWalletAddress = OTHER_WALLET;
@@ -158,11 +156,9 @@ describe('useAddressBook', () => {
 
   // ── Legacy plaintext migration ────────────────────────────────────────────
 
-  it('migrates legacy plaintext JSON to encrypted format on first load', async () => {
-    const legacy = [
-      { id: '1', address: ADDR_A, nickname: 'Legacy Entry' },
-    ];
-    // Store as raw JSON (pre-encryption format).
+  it('migrates legacy plaintext JSON to the scoped record store on first load', async () => {
+    const legacy = [{ id: '1', address: ADDR_A, nickname: 'Legacy Entry' }];
+    // Store as raw JSON at the pre-envelope legacy key.
     localStorage.setItem(`iln-address-book-${TEST_WALLET}`, JSON.stringify(legacy));
 
     const { result } = renderHook(() => useAddressBook());
@@ -172,12 +168,12 @@ describe('useAddressBook', () => {
     expect(result.current.addressBook).toHaveLength(1);
     expect(result.current.addressBook[0].nickname).toBe('Legacy Entry');
 
-    // Storage should now be encrypted.
-    const raw = localStorage.getItem(`iln-address-book-${TEST_WALLET}`)!;
-    expect(raw).not.toContain('Legacy Entry');
-    const parsed = JSON.parse(raw);
-    expect(parsed).toHaveProperty('iv');
-    expect(parsed).toHaveProperty('ct');
+    // The legacy key is replaced by a scoped, integrity-wrapped record.
+    expect(localStorage.getItem(`iln-address-book-${TEST_WALLET}`)).toBeNull();
+    const scopeKey = walletRecordKey('address-book', currentWalletRecordScope(TEST_WALLET));
+    const parsed = JSON.parse(localStorage.getItem(scopeKey)!);
+    expect(parsed.kind).toBe('address-book');
+    expect(parsed.data).toEqual(legacy);
   });
 
   // ── Corrupt / undecryptable data ──────────────────────────────────────────
@@ -205,10 +201,7 @@ describe('useAddressBook', () => {
   it('clears the address book when wallet disconnects', async () => {
     const key = await deriveKeyFromWalletAddress(TEST_WALLET);
     const entries = [{ id: '1', address: ADDR_A, nickname: 'Test' }];
-    localStorage.setItem(
-      `iln-address-book-${TEST_WALLET}`,
-      await encryptForStorage(key, entries)
-    );
+    localStorage.setItem(`iln-address-book-${TEST_WALLET}`, await encryptForStorage(key, entries));
 
     const { result, rerender } = renderHook(() => useAddressBook());
     await waitFor(() => expect(result.current.isLoading).toBe(false));

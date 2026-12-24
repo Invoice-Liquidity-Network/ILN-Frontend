@@ -1,5 +1,9 @@
 import { expect, test } from '@playwright/test';
 
+// These specs exercise the PWA service worker, unlike the rest of the E2E suite
+// which blocks service workers so page.route() mocks can intercept API traffic.
+test.use({ serviceWorkers: 'allow' });
+
 test.describe('Offline experience', () => {
   test.slow();
 
@@ -112,7 +116,7 @@ test.describe('Offline experience', () => {
 
   test.describe('Service worker caching', () => {
     test('service worker is registered', async ({ page }) => {
-      await page.goto('/', { waitUntil: 'networkidle' });
+      await page.goto('/', { waitUntil: 'domcontentloaded' });
 
       const swRegistered = await page.evaluate(async () => {
         if ('serviceWorker' in navigator) {
@@ -134,7 +138,7 @@ test.describe('Offline experience', () => {
     // to a Turbopack-compatible PWA solution (e.g. @serwist/next).
     test.fixme('previously-visited page loads while offline', async ({ page, context }) => {
       // Visit homepage while online to populate the cache
-      await page.goto('/', { waitUntil: 'networkidle' });
+      await page.goto('/', { waitUntil: 'domcontentloaded' });
       await page.waitForTimeout(2000);
 
       // Go offline

@@ -29,11 +29,12 @@ export function classifyIndexerHttpStatus(status: number): IndexerBoundaryStatus
 /** Classifies a thrown fetch/network error onto a boundary status. */
 export function classifyIndexerError(error: unknown): IndexerBoundaryStatus {
   if (error && typeof error === 'object') {
-    if ('boundaryStatus' in error && typeof (error as any).boundaryStatus === 'string') {
-      return (error as any).boundaryStatus as IndexerBoundaryStatus;
+    const candidate = error as { boundaryStatus?: unknown; status?: unknown };
+    if (typeof candidate.boundaryStatus === 'string') {
+      return candidate.boundaryStatus as IndexerBoundaryStatus;
     }
-    if ('status' in error && typeof (error as any).status === 'number') {
-      const mapped = classifyIndexerHttpStatus((error as any).status);
+    if (typeof candidate.status === 'number') {
+      const mapped = classifyIndexerHttpStatus(candidate.status);
       if (mapped) return mapped;
     }
   }

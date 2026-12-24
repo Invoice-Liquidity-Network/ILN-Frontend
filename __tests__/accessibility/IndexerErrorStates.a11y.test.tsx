@@ -32,10 +32,13 @@ describe('IndexerBoundaryState accessibility (#1129)', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it.each(ALL_STATUSES)('status=%s with a retry handler has no detectable a11y violations', async (status) => {
-    const { container } = render(<IndexerBoundaryState status={status} onRetry={vi.fn()} />);
-    expect(await axe(container)).toHaveNoViolations();
-  });
+  it.each(ALL_STATUSES)(
+    'status=%s with a retry handler has no detectable a11y violations',
+    async (status) => {
+      const { container } = render(<IndexerBoundaryState status={status} onRetry={vi.fn()} />);
+      expect(await axe(container)).toHaveNoViolations();
+    }
+  );
 
   it('announces non-urgent states politely and urgent states assertively', () => {
     render(<IndexerBoundaryState status="loading" />);

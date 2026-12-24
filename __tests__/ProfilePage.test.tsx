@@ -110,7 +110,7 @@ describe('Profile page', () => {
     expect(screen.getByRole('heading', { name: 'Recent invoice activity' })).toBeInTheDocument();
   });
 
-  it('renders score history when event data is available', async () => {
+  it('does not render fabricated score history', async () => {
     mockedGetReputationEvents.mockResolvedValue([
       { type: 'score_updated', timestamp: 1710000000, score: 70 },
       { type: 'score_updated', timestamp: 1710007200, score: 82 },
@@ -118,7 +118,10 @@ describe('Profile page', () => {
 
     render(<ProfilePage />);
 
-    expect(await screen.findByText('Score chart with 2 points')).toBeInTheDocument();
+    expect(
+      await screen.findByText('No score event history is available for this address yet.')
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Score chart/i)).not.toBeInTheDocument();
   });
 
   it('renders empty reputation and invoice states', async () => {

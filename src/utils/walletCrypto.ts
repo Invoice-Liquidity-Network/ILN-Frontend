@@ -19,16 +19,12 @@ async function getOrCreateKey(): Promise<CryptoKey> {
     let key: CryptoKey;
     if (existing) {
       const raw = base64ToUint8(existing);
-      key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, [
+      key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
+    } else {
+      key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, [
         'encrypt',
         'decrypt',
       ]);
-    } else {
-      key = await crypto.subtle.generateKey(
-        { name: 'AES-GCM', length: 256 },
-        true,
-        ['encrypt', 'decrypt']
-      );
       const exported = await crypto.subtle.exportKey('raw', key);
       sessionStorage.setItem(CRYPTO_KEY_STORAGE_KEY, uint8ToBase64(exported));
     }
@@ -37,16 +33,17 @@ async function getOrCreateKey(): Promise<CryptoKey> {
   return keyPromise;
 }
 
-function base64ToUint8(base64: string): Uint8Array {
+function base64ToUint8(base64: string): Uint8Array<ArrayBuffer> {
   const bin = atob(base64);
-  const bytes = new Uint8Array(bin.length);
+  const bytes = new Uint8Array(new ArrayBuffer(bin.length));
   for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
   return bytes;
 }
 
-function uint8ToBase64(bytes: Uint8Array): string {
+function uint8ToBase64(bytes: Uint8Array | ArrayBuffer): string {
+  const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   let bin = '';
-  for (const b of bytes) bin += String.fromCharCode(b);
+  for (const b of view) bin += String.fromCharCode(b);
   return btoa(bin);
 }
 

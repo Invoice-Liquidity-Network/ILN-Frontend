@@ -8,4 +8,3 @@ describe('governance transaction fallback guard', () => {
     expect(source).not.toMatch(/unsigned:/);
   });
 });
-

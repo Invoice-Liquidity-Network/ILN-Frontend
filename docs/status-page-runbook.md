@@ -12,6 +12,7 @@ ILN's status page runs on **[Instatus](https://instatus.com)** (free tier), a th
 **Admin panel:** `https://app.instatus.com` (login with the shared `comms@iln.finance` credential stored in the team 1Password vault under _ILN Ops > Instatus Admin_)
 
 The page is **publicly readable** (no login required for users) and is linked from:
+
 - The main app footer
 - `SECURITY.md`
 - The incident advisory email templates in Section 5 of `incident-response.md`
@@ -22,12 +23,12 @@ The page is **publicly readable** (no login required for users) and is linked fr
 
 The following components are tracked on the status page:
 
-| Component | What it covers | Automation Status |
-|---|---|---|
-| **Web App** | `app.iln.finance` — Vercel edge deployment | Automated via `check-status-page-components.ts` (with `WEBAPP_MANUAL_OVERRIDE` bypass) |
-| **API / Indexer** | Backend invoice indexer and Supabase REST/Realtime | Automated via `check-status-page-components.ts` (with `INDEXER_MANUAL_OVERRIDE` bypass) |
-| **Stellar RPC** | `soroban-rpc.stellar.org` connectivity | Automated via `check-status-page-components.ts` (with `STELLAR_RPC_MANUAL_OVERRIDE` bypass) |
-| **Smart Contracts** | Invoice escrow contract availability | Automated via `check-status-page-components.ts` / `check-contract-health.ts` (with `SMART_CONTRACT_MANUAL_OVERRIDE` bypass) |
+| Component           | What it covers                                     | Automation Status                                                                                                           |
+| ------------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| **Web App**         | `app.iln.finance` — Vercel edge deployment         | Automated via `check-status-page-components.ts` (with `WEBAPP_MANUAL_OVERRIDE` bypass)                                      |
+| **API / Indexer**   | Backend invoice indexer and Supabase REST/Realtime | Automated via `check-status-page-components.ts` (with `INDEXER_MANUAL_OVERRIDE` bypass)                                     |
+| **Stellar RPC**     | `soroban-rpc.stellar.org` connectivity             | Automated via `check-status-page-components.ts` (with `STELLAR_RPC_MANUAL_OVERRIDE` bypass)                                 |
+| **Smart Contracts** | Invoice escrow contract availability               | Automated via `check-status-page-components.ts` / `check-contract-health.ts` (with `SMART_CONTRACT_MANUAL_OVERRIDE` bypass) |
 
 ---
 
@@ -64,6 +65,7 @@ As the incident progresses, add timestamped updates:
 ### Step 3 — Resolve and Close
 
 Once the incident is fully resolved:
+
 1. Set status to **Resolved**.
 2. Post a final update summarising what happened and what was fixed (use Template C from `incident-response.md`).
 3. Click **Resolve Incident**.
@@ -131,12 +133,12 @@ Record rehearsal results (date, operator, pass/fail for each step) in a comment 
 
 ## Runbook Quick Reference
 
-| Situation | Action | Time target |
-|---|---|---|
-| SEV-1 detected | Open incident, set **Investigating**, notify subscribers | < 5 minutes from IC decision |
-| Root cause identified | Post update, change to **Identified** | < 15 minutes |
-| Rollback complete | Post update, change to **Monitoring** | Within 5 minutes of rollback |
-| All clear confirmed | Post **Resolved** update, close incident | Within 5 minutes of smoke test passing |
+| Situation             | Action                                                   | Time target                            |
+| --------------------- | -------------------------------------------------------- | -------------------------------------- |
+| SEV-1 detected        | Open incident, set **Investigating**, notify subscribers | < 5 minutes from IC decision           |
+| Root cause identified | Post update, change to **Identified**                    | < 15 minutes                           |
+| Rollback complete     | Post update, change to **Monitoring**                    | Within 5 minutes of rollback           |
+| All clear confirmed   | Post **Resolved** update, close incident                 | Within 5 minutes of smoke test passing |
 
 ---
 

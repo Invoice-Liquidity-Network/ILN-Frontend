@@ -38,9 +38,13 @@ vi.mock('@/hooks/useContractStats', () => ({
   useContractStats: () => mockUseContractStats(),
 }));
 
-vi.mock('@/hooks/useInvoices', () => ({
-  useInvoices: () => ({ data: [], isLoading: false }),
-}));
+vi.mock('@/hooks/queries', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/hooks/queries')>();
+  return {
+    ...actual,
+    useInvoices: () => ({ data: [], isLoading: false }),
+  };
+});
 
 // Recharts ResizeObserver polyfill (must be a class, not a plain function)
 class ResizeObserverMock {
@@ -199,7 +203,7 @@ describe('ProtocolStatsPage', () => {
 
     await waitFor(() => {
       expect(screen.getByText('Protocol Statistics')).toBeInTheDocument();
-      expect(screen.getByText(/Live overview/i)).toBeInTheDocument();
+      expect(screen.getByText(/Overview of the Invoice Liquidity Network/i)).toBeInTheDocument();
     });
   });
 

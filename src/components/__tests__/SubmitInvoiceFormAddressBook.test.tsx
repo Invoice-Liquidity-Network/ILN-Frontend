@@ -84,6 +84,7 @@ vi.mock('../../utils/invoiceSubmission', () => ({
 
 vi.mock('../../utils/soroban', () => ({
   submitInvoiceTransaction: vi.fn().mockResolvedValue({ invoiceId: 123n, txHash: 'test-tx-hash' }),
+  TransactionTimeoutError: class TransactionTimeoutError extends Error {},
 }));
 
 describe('SubmitInvoiceForm Address Book Integration', () => {

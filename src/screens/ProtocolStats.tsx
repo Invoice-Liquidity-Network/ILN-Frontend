@@ -72,7 +72,9 @@ function StaleIndexerBanner({
   onRetry: () => void;
 }) {
   const ledgerText =
-    lastIndexedLedger !== null ? `ledger #${lastIndexedLedger.toLocaleString('en-US')}` : 'unknown ledger';
+    lastIndexedLedger !== null
+      ? `ledger #${lastIndexedLedger.toLocaleString('en-US')}`
+      : 'unknown ledger';
   const ageText = ageMs !== null ? formatIndexerAge(ageMs) : 'an unknown time ago';
 
   return (
@@ -82,7 +84,10 @@ function StaleIndexerBanner({
       className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-800 dark:text-amber-200"
     >
       <div className="flex items-start gap-3">
-        <span className="material-symbols-outlined text-amber-600 dark:text-amber-300" aria-hidden="true">
+        <span
+          className="material-symbols-outlined text-amber-600 dark:text-amber-300"
+          aria-hidden="true"
+        >
           warning
         </span>
         <div>

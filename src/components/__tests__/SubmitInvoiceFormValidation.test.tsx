@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import SubmitInvoiceForm from '../SubmitInvoiceForm';
 
 const VALID_STELLAR_PAYER = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
-const VALID_STELLAR_FREELANCER = 'GCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC6';
+const VALID_STELLAR_FREELANCER = 'GDH4NPGHGUTWQV55OKVVZNVUZ6FG6BDFGVWKJODUJPQGJTMAAGCI3KI6';
 
 const submitInvoiceTransaction = vi.fn();
 const walletState = {
@@ -39,6 +39,7 @@ vi.mock('../../utils/soroban', () => ({
   submitSignedTransaction: vi.fn(),
   getNativeXlmBalance: vi.fn(async () => 0n),
   getTokenBalance: vi.fn(async () => 0n),
+  TransactionTimeoutError: class TransactionTimeoutError extends Error {},
 }));
 
 vi.mock('../../hooks/useApprovedTokens', () => ({
@@ -46,7 +47,10 @@ vi.mock('../../hooks/useApprovedTokens', () => ({
     tokens: [{ symbol: 'USDC', decimals: 7, contractId: 'TOKEN_ID', isAllowed: true }],
     tokenMap: new Map([
       ['TOKEN_ID', { symbol: 'USDC', decimals: 7, contractId: 'TOKEN_ID', isAllowed: true }],
-      ['DISALLOWED_ID', { symbol: 'BAD', decimals: 7, contractId: 'DISALLOWED_ID', isAllowed: false }],
+      [
+        'DISALLOWED_ID',
+        { symbol: 'BAD', decimals: 7, contractId: 'DISALLOWED_ID', isAllowed: false },
+      ],
     ]),
     defaultToken: { symbol: 'USDC', decimals: 7, contractId: 'TOKEN_ID', isAllowed: true },
     isLoading: false,
@@ -127,9 +131,7 @@ describe('SubmitInvoiceForm validation & integer units (#1298)', () => {
     fireEvent.click(screen.getByRole('button', { name: /continue/i }));
     fireEvent.click(screen.getByRole('button', { name: /continue/i }));
 
-    expect(
-      screen.getByText('Selected token is not currently approved.')
-    ).toBeInTheDocument();
+    expect(screen.getByText('Selected token is not currently approved.')).toBeInTheDocument();
     expect(submitInvoiceTransaction).not.toHaveBeenCalled();
   });
 });

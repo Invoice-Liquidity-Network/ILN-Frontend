@@ -92,10 +92,10 @@ describe('/api/feedback API route', () => {
 
       const [, options] = fetchMock.mock.calls[0];
       const issueBody: string = JSON.parse(options.body).body;
-      // Fence is longer than the longest backtick run in the input (4).
-      expect(issueBody).toContain('`````text');
-      const fenceLines = issueBody.split('\n').filter((line) => /^`{3,}text?$/.test(line));
-      expect(fenceLines.some((line) => line.startsWith('`````'))).toBe(true);
+      // Fence is longer than the longest backtick run in the input (3).
+      expect(issueBody).toContain('````text');
+      const fenceLines = issueBody.split('\n').filter((line) => /^`{3,}text$/.test(line));
+      expect(fenceLines.some((line) => line.startsWith('````'))).toBe(true);
       // Mentions are neutralized inside the fenced block.
       expect(issueBody).toContain('@\u200b' + 'org/team');
       expect(issueBody).not.toMatch(/(^|\s)@org\/team/);

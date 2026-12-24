@@ -70,10 +70,6 @@ export const env = {
 
   // Indexer WebSocket and REST endpoints
   NEXT_PUBLIC_INDEXER_WS_URL: optionalEnv('NEXT_PUBLIC_INDEXER_WS_URL', 'ws://localhost:8080/ws'),
-  NEXT_PUBLIC_INDEXER_API_URL: optionalEnv(
-    'NEXT_PUBLIC_INDEXER_API_URL',
-    'https://api.iln.example.com'
-  ),
 
   // WalletConnect
   NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID: process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID || '',

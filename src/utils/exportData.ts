@@ -88,8 +88,7 @@ const IGNORABLE_LEADING_CHARS = /^[\s\u0000-\u001F\u007F-\u009F\u00A0\uFEFF]*/;
  * These are data, not formulas, so they are exported unchanged even when
  * they start with `-` or `+` (e.g. negative financial amounts sent as text).
  */
-const NUMERIC_LITERAL =
-  /^[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)?(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
+const NUMERIC_LITERAL = /^[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)?(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
 
 function isNumericLiteral(text: string): boolean {
   const trimmed = text.trim();
@@ -129,8 +128,7 @@ export function neutralizeSpreadsheetFormula(text: string): string {
  * through {@link neutralizeSpreadsheetFormula} before quote escaping.
  */
 function toCSVCell(val: unknown): string {
-  const isNonText =
-    typeof val === 'number' || typeof val === 'bigint' || typeof val === 'boolean';
+  const isNonText = typeof val === 'number' || typeof val === 'bigint' || typeof val === 'boolean';
   const strVal = isNonText ? String(val) : neutralizeSpreadsheetFormula(String(val));
   return `"${strVal.replace(/"/g, '""')}"`;
 }

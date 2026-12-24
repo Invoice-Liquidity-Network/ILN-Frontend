@@ -276,7 +276,9 @@ export function useTransaction(): UseTransactionResult {
 
       // Wrong-network protection: block signing and explain required network before any mutation (#1145)
       if (networkMismatch) {
-        const currentNetwork = walletNetwork ? normalizeWalletNetwork(walletNetwork) : 'unknown';
+        const currentNetwork = walletNetwork
+          ? normalizeWalletNetwork(walletNetwork).toUpperCase()
+          : 'UNKNOWN';
         const msg = `Wrong network detected (${currentNetwork}). Transactions require ${NETWORK_NAME}. Please switch your wallet network to ${NETWORK_NAME} before proceeding.`;
         setError(msg);
         addToast({

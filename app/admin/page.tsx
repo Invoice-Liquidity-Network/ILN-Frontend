@@ -18,7 +18,6 @@ import {
   type ProtocolHealth,
   type ReadyProposalExecutionResult,
 } from '@/utils/admin-health';
-import AdminActionHistoryPanel from '@/components/AdminActionHistoryPanel';
 import { logAdminAction } from '@/lib/auditLog';
 import { formatAmountFromUnits } from '@/utils/invoiceSubmission';
 
@@ -82,9 +81,7 @@ export default function AdminHealthDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
-  const [executeSummary, setExecuteSummary] = useState<
-    ReadyProposalExecutionResult[] | null
-  >(null);
+  const [executeSummary, setExecuteSummary] = useState<ReadyProposalExecutionResult[] | null>(null);
   const [actionBusy, setActionBusy] = useState<string | null>(null);
   const [lastRefreshAt, setLastRefreshAt] = useState<number | null>(null);
   const [pendingConfirmation, setPendingConfirmation] = useState<
@@ -143,11 +140,12 @@ export default function AdminHealthDashboard() {
   const openDisputeCount = health?.disputedInvoices.length ?? 0;
   const pendingProposalCount = health?.pendingProposals.length ?? 0;
   const readyProposalCount = health?.readyProposals.length ?? 0;
-  const oracleAgeMinutes = health
-    ? Math.floor((Date.now() / 1000 - health.oracleLastUpdatedAt) / 60)
-    : 0;
+  const oracleAgeMinutes =
+    health && health.oracleLastUpdatedAt !== null
+      ? Math.floor((Date.now() / 1000 - health.oracleLastUpdatedAt) / 60)
+      : null;
   const contractUpgradeDetail = useMemo(() => {
-    if (!health) return 'Upgrade window unavailable';
+    if (!health || health.upgradeWindowStartsAt === null) return 'Upgrade window unavailable';
     const days = Math.max(
       0,
       Math.ceil((health.upgradeWindowStartsAt - Math.floor(Date.now() / 1000)) / 86_400)
@@ -160,7 +158,12 @@ export default function AdminHealthDashboard() {
   const requestPauseToggle = () => {
     if (!health) return;
     const action = health.paused ? 'protocol.unpause_requested' : 'protocol.pause_requested';
-    logAdminAction({ action, actor: address ?? 'unknown', page: '/admin', timestamp: Math.floor(Date.now() / 1000) });
+    logAdminAction({
+      action,
+      actor: address ?? 'unknown',
+      page: '/admin',
+      timestamp: Math.floor(Date.now() / 1000),
+    });
     setPendingConfirmation({ type: 'pause' });
   };
 
@@ -468,10 +471,24 @@ export default function AdminHealthDashboard() {
                 />
                 <MetricPanel
                   title="Oracle Last Updated"
-                  value={formatRelative(health.oracleLastUpdatedAt)}
-                  detail={`Last heartbeat: ${formatDateTime(health.oracleLastUpdatedAt)}`}
+                  value={
+                    health.oracleLastUpdatedAt !== null
+                      ? formatRelative(health.oracleLastUpdatedAt)
+                      : 'No heartbeat'
+                  }
+                  detail={
+                    health.oracleLastUpdatedAt !== null
+                      ? `Last heartbeat: ${formatDateTime(health.oracleLastUpdatedAt)}`
+                      : 'No oracle heartbeat recorded'
+                  }
                   tone={
-                    oracleAgeMinutes > 30 ? 'danger' : oracleAgeMinutes > 15 ? 'warning' : 'success'
+                    oracleAgeMinutes === null
+                      ? 'default'
+                      : oracleAgeMinutes > 30
+                        ? 'danger'
+                        : oracleAgeMinutes > 15
+                          ? 'warning'
+                          : 'success'
                   }
                 />
                 <MetricPanel
@@ -530,10 +547,7 @@ export default function AdminHealthDashboard() {
                   </p>
                 ) : null}
                 {executeSummary ? (
-                  <ul
-                    aria-label="Proposal execution summary"
-                    className="mt-3 space-y-2 text-sm"
-                  >
+                  <ul aria-label="Proposal execution summary" className="mt-3 space-y-2 text-sm">
                     {executeSummary.map((result) => (
                       <li
                         key={result.proposalId}
@@ -698,11 +712,7 @@ export default function AdminHealthDashboard() {
                 </p>
               </div>
 
-              <div
-                className="flex flex-wrap gap-2"
-                role="group"
-                aria-label="Admin action filters"
-              >
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Admin action filters">
                 {[
                   { value: 'all', label: 'All Actions' },
                   { value: 'signer_rotation', label: 'Signer Rotations (Security)' },

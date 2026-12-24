@@ -58,8 +58,8 @@ describe('referral code normalization and attribution safety', () => {
   const registry: Record<string, ReferralCodeRecord> = {
     AAAA1111: { code: 'AAAA1111', referrerAddress: 'GREFERRER_A' },
     BBBB2222: { code: 'BBBB2222', referrerAddress: 'GREFERRER_B' },
-    EXP12345: { code: 'EXP12345', referrerAddress: 'GREFERRER_A', expiresAt: 1_000 },
-    REV12345: { code: 'REV12345', referrerAddress: 'GREFERRER_A', revoked: true },
+    E0A12345: { code: 'E0A12345', referrerAddress: 'GREFERRER_A', expiresAt: 1_000 },
+    AE012345: { code: 'AE012345', referrerAddress: 'GREFERRER_A', revoked: true },
   };
 
   it('normalizes and validates 8-character uppercase hex codes', () => {
@@ -190,7 +190,7 @@ describe('referral code normalization and attribution safety', () => {
       {
         eventId: 'e-exp',
         type: 'join',
-        code: 'EXP12345',
+        code: 'E0A12345',
         refereeAddress: 'GREFEREE_1',
         rewardAmount: 10,
       },
@@ -205,7 +205,7 @@ describe('referral code normalization and attribution safety', () => {
       {
         eventId: 'e-rev',
         type: 'join',
-        code: 'REV12345',
+        code: 'AE012345',
         refereeAddress: 'GREFEREE_1',
         rewardAmount: 10,
       },

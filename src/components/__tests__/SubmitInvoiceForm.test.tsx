@@ -62,6 +62,7 @@ vi.mock('../../utils/soroban', () => ({
   submitSignedTransaction: vi.fn(),
   getNativeXlmBalance: vi.fn(async () => 0n),
   getTokenBalance: vi.fn(async () => 0n),
+  TransactionTimeoutError: class TransactionTimeoutError extends Error {},
 }));
 
 vi.mock('../../hooks/useApprovedTokens', () => ({
@@ -77,7 +78,7 @@ vi.mock('../../hooks/useApprovedTokens', () => ({
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 const VALID_STELLAR_PAYER = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
-const VALID_STELLAR_FREELANCER = 'GCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC6';
+const VALID_STELLAR_FREELANCER = 'GDH4NPGHGUTWQV55OKVVZNVUZ6FG6BDFGVWKJODUJPQGJTMAAGCI3KI6';
 
 /** Due dates must be in the future and no more than 365 days out. */
 function futureDueDate(daysAhead = 30) {
@@ -332,9 +333,7 @@ describe('SubmitInvoiceForm', () => {
     clickContinue();
     fireEvent.click(screen.getByRole('button', { name: /submit invoice/i }));
 
-    expect(
-      await screen.findByText('The transaction did not complete successfully.')
-    ).toBeInTheDocument();
+    expect(await screen.findByText('contract: insufficient gas')).toBeInTheDocument();
     expect(updateToast).toHaveBeenCalledWith(
       'toast-id-1',
       expect.objectContaining({ type: 'error' })

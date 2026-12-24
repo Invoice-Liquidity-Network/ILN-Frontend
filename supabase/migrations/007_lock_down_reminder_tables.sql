@@ -1,4 +1,4 @@
--- Migration: 003_lock_down_reminder_tables.sql
+-- Migration: 007_lock_down_reminder_tables.sql
 -- Purpose: Remove the allow-all "local-dev" policies created in 001 and revoke
 -- direct table access from the anon and authenticated roles (#1395).
 --

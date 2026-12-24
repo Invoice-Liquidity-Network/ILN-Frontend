@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabase';
-import { checkRateLimit, getClientKey } from "@/lib/rate-limit";
-import { assertSafeWebhookUrl } from "@/lib/net/safe-egress";
+import { checkRateLimit, getClientKey } from '@/lib/rate-limit';
+import { assertSafeWebhookUrl } from '@/lib/net/safe-egress';
 
 /**
  * SQL Schema for status_subscriptions:
@@ -77,7 +77,8 @@ export async function POST(req: NextRequest) {
       .maybeSingle();
 
     const crypto = await import('crypto');
-    const unsubscribeToken = existing.data?.unsubscribe_token ?? crypto.randomBytes(32).toString('hex');
+    const unsubscribeToken =
+      existing.data?.unsubscribe_token ?? crypto.randomBytes(32).toString('hex');
 
     const { error } = await supabase.from('status_subscriptions').upsert(
       {

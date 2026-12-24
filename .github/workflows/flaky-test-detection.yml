@@ -39,19 +39,21 @@ jobs:
       - name: Detect flaky tests
         if: always()
         run: |
-          echo "## Flaky Test Detection Report" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "## Flaky Test Detection Report"
+            echo ""
 
-          for i in 1 2 3; do
-            if [ -f "results-$i.json" ]; then
-              failed=$(jq '[.testResults[] | select(.status == "failed")] | length' results-$i.json 2>/dev/null || echo "N/A")
-              passed=$(jq '[.testResults[] | select(.status == "passed")] | length' results-$i.json 2>/dev/null || echo "N/A")
-              echo "### Iteration $i: $passed passed, $failed failed" >> "$GITHUB_STEP_SUMMARY"
-            else
-              echo "### Iteration $i: results not captured" >> "$GITHUB_STEP_SUMMARY"
-            fi
-          done
+            for i in 1 2 3; do
+              if [ -f "results-$i.json" ]; then
+                failed=$(jq '[.testResults[] | select(.status == "failed")] | length' results-$i.json 2>/dev/null || echo "N/A")
+                passed=$(jq '[.testResults[] | select(.status == "passed")] | length' results-$i.json 2>/dev/null || echo "N/A")
+                echo "### Iteration $i: $passed passed, $failed failed"
+              else
+                echo "### Iteration $i: results not captured"
+              fi
+            done
 
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "Review iterations above for tests that fail intermittently." >> "$GITHUB_STEP_SUMMARY"
-          echo "Tests failing in some but not all iterations are likely flaky." >> "$GITHUB_STEP_SUMMARY"
+            echo ""
+            echo "Review iterations above for tests that fail intermittently."
+            echo "Tests failing in some but not all iterations are likely flaky."
+          } >> "$GITHUB_STEP_SUMMARY"

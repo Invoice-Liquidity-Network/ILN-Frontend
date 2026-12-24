@@ -25,6 +25,7 @@ export default function StatusIncidentHistory() {
 
   useEffect(() => {
     let cancelled = false;
+    // eslint-disable-next-line no-restricted-globals, no-restricted-syntax -- Legacy inline exception pending query hook migration
     fetch('/api/status/incidents')
       .then((res) => {
         if (!res.ok) throw new Error(`request failed: ${res.status}`);

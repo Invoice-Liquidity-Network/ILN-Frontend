@@ -153,7 +153,7 @@ test.describe('Core user journeys', () => {
   test.slow();
   test.describe('Wallet connection', () => {
     test('user can connect wallet from navigation', async ({ page, isMobile }) => {
-      await page.goto('/', { waitUntil: 'networkidle' });
+      await page.goto('/', { waitUntil: 'domcontentloaded' });
       await waitForHydration(page);
       if (isMobile) {
         const menuButton = page.getByLabel(/navigation menu/i).first();
@@ -175,7 +175,7 @@ test.describe('Core user journeys', () => {
     });
 
     test('wallet connection button is visible on homepage', async ({ page, isMobile }) => {
-      await page.goto('/', { waitUntil: 'networkidle' });
+      await page.goto('/', { waitUntil: 'domcontentloaded' });
       await waitForHydration(page);
       if (isMobile) {
         const menuButton = page.getByLabel(/navigation menu/i).first();
@@ -334,7 +334,7 @@ test.describe('Core user journeys', () => {
 
   test.describe('Navigation', () => {
     test('header navigation is accessible from all pages', async ({ page }) => {
-      await page.goto('/', { waitUntil: 'networkidle' });
+      await page.goto('/', { waitUntil: 'domcontentloaded' });
       await waitForHydration(page);
       const homeLink = page.getByRole('link', { name: /home|ILN/i }).first();
       const marketplaceLink = page.getByRole('link', { name: /marketplace|freelancer/i }).first();
@@ -346,7 +346,7 @@ test.describe('Core user journeys', () => {
 
     test('mobile navigation menu toggles', async ({ page }) => {
       await page.setViewportSize({ width: 375, height: 667 });
-      await page.goto('/', { waitUntil: 'networkidle' });
+      await page.goto('/', { waitUntil: 'domcontentloaded' });
       await waitForHydration(page);
       const menuButton = page.getByLabel(/menu|navigation/i).first();
       if (await menuButton.isVisible()) {
@@ -382,9 +382,12 @@ test.describe('Core user journeys', () => {
   });
 
   test.describe('LP funding flow', () => {
-    test('LP can fund an invoice including the two-step token approval', async ({ page, isMobile }) => {
+    test('LP can fund an invoice including the two-step token approval', async ({
+      page,
+      isMobile,
+    }) => {
       test.slow();
-      await page.goto('/', { waitUntil: 'networkidle' });
+      await page.goto('/', { waitUntil: 'domcontentloaded' });
       await waitForHydration(page);
 
       // Connect wallet first (funding is wallet-gated).
@@ -394,7 +397,10 @@ test.describe('Core user journeys', () => {
         await expect(page.locator('#mobile-navigation')).toBeVisible({ timeout: 15000 });
       }
       const connectButton = isMobile
-        ? page.locator('#mobile-navigation').getByRole('button', { name: /connect/i }).first()
+        ? page
+            .locator('#mobile-navigation')
+            .getByRole('button', { name: /connect/i })
+            .first()
         : page.getByRole('button', { name: /connect/i }).first();
       await expect(connectButton).toBeVisible({ timeout: 15000 });
       await connectButton.click();
@@ -413,9 +419,7 @@ test.describe('Core user journeys', () => {
         await fundButton.click();
 
         // Step 1 of 2: token allowance approval (ERC-20 style approve).
-        const approveButton = page
-          .getByRole('button', { name: /approve|allow|grant/i })
-          .first();
+        const approveButton = page.getByRole('button', { name: /approve|allow|grant/i }).first();
         if (await approveButton.isVisible()) {
           await approveButton.click();
           await page.waitForTimeout(500);
@@ -463,9 +467,7 @@ test.describe('Core user journeys', () => {
         await invoiceLink.click();
         await page.waitForLoadState('domcontentloaded');
 
-        const settleButton = page
-          .getByRole('button', { name: /settle|pay|mark paid/i })
-          .first();
+        const settleButton = page.getByRole('button', { name: /settle|pay|mark paid/i }).first();
         if (await settleButton.isVisible()) {
           await settleButton.click();
 
@@ -492,9 +494,7 @@ test.describe('Core user journeys', () => {
         await invoiceLink.click();
         await page.waitForLoadState('domcontentloaded');
 
-        const settleButton = page
-          .getByRole('button', { name: /settle|pay|mark paid/i })
-          .first();
+        const settleButton = page.getByRole('button', { name: /settle|pay|mark paid/i }).first();
         if (await settleButton.isVisible()) {
           await settleButton.click();
 
@@ -511,9 +511,7 @@ test.describe('Core user journeys', () => {
             }
           }
 
-          const confirmButton = page
-            .getByRole('button', { name: /confirm|pay|settle/i })
-            .first();
+          const confirmButton = page.getByRole('button', { name: /confirm|pay|settle/i }).first();
           if (await confirmButton.isVisible()) {
             await expect(confirmButton).toBeEnabled({ timeout: 10000 });
           }
@@ -537,8 +535,7 @@ test.describe('Core user journeys', () => {
    */
   test.describe('Transaction timeout unknown-outcome handling (#1285)', () => {
     const PENDING_KEY = 'iln_pending_transactions_v1';
-    const TIMED_OUT_HASH =
-      'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90';
+    const TIMED_OUT_HASH = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90';
 
     test('preserves timed-out transaction hash across reload and avoids blind retry', async ({
       page,
@@ -678,7 +675,9 @@ test.describe('Core user journeys', () => {
       await seedWalletConnectSession(page, A11Y_LP);
       await page.goto('/submit', { waitUntil: 'domcontentloaded' });
       await waitForHydration(page);
-      await expect(page.getByRole('button', { name: /disconnect/i })).toBeVisible({
+      // A connected wallet shows the network/address pill in the navbar;
+      // disconnect lives inside its dropdown menu.
+      await expect(page.getByRole('button', { name: /TESTNET/i }).first()).toBeVisible({
         timeout: 15000,
       });
 
@@ -713,18 +712,18 @@ test.describe('Core user journeys', () => {
       await continueButton.focus();
       await page.keyboard.press('Enter');
 
-      await expect(
-        page.getByRole('status').filter({ hasText: /Step 2 of 3/i })
-      ).toBeVisible({ timeout: 10000 });
+      await expect(page.getByRole('status').filter({ hasText: /Step 2 of 3/i })).toBeVisible({
+        timeout: 10000,
+      });
 
       const stepTwoContinue = page.getByRole('button', { name: /^continue$/i });
       await expect(stepTwoContinue).toBeEnabled({ timeout: 10000 });
       await stepTwoContinue.focus();
       await page.keyboard.press('Enter');
 
-      await expect(
-        page.getByRole('status').filter({ hasText: /Step 3 of 3/i })
-      ).toBeVisible({ timeout: 10000 });
+      await expect(page.getByRole('status').filter({ hasText: /Step 3 of 3/i })).toBeVisible({
+        timeout: 10000,
+      });
       await expect(page.getByText(/Review & Submit/i)).toBeVisible();
       await expect(page.getByRole('button', { name: /submit invoice/i })).toBeVisible();
     });
@@ -740,9 +739,7 @@ test.describe('Core user journeys', () => {
       await expect(page.getByRole('heading', { name: 'Invoice #1' })).toBeVisible({
         timeout: 15000,
       });
-      await expect(
-        page.getByRole('status', { name: /Invoice status: Pending/i })
-      ).toBeVisible();
+      await expect(page.getByRole('status', { name: /Invoice status: Pending/i })).toBeVisible();
 
       const fundButton = page.getByRole('button', { name: /^Fund$/i });
       await expect(fundButton).toBeVisible({ timeout: 15000 });
@@ -752,9 +749,9 @@ test.describe('Core user journeys', () => {
       const dialog = page.getByRole('dialog', { name: /Fund Invoice #1/i });
       await expect(dialog).toBeVisible({ timeout: 10000 });
       await expect(dialog).toHaveAttribute('aria-modal', 'true');
-      await expect.poll(() => dialog.evaluate((el) => el.contains(document.activeElement))).toBe(
-        true
-      );
+      await expect
+        .poll(() => dialog.evaluate((el) => el.contains(document.activeElement)))
+        .toBe(true);
       await expect(dialog.getByRole('button', { name: /approve/i })).toBeEnabled({
         timeout: 15000,
       });
@@ -775,9 +772,7 @@ test.describe('Core user journeys', () => {
       await expect(page.getByRole('heading', { name: 'Invoice #1' })).toBeVisible({
         timeout: 15000,
       });
-      await expect(
-        page.getByRole('status', { name: /Invoice status: Funded/i })
-      ).toBeVisible();
+      await expect(page.getByRole('status', { name: /Invoice status: Funded/i })).toBeVisible();
 
       const markPaidButton = page.getByRole('button', { name: /mark paid/i });
       await expect(markPaidButton).toBeVisible({ timeout: 15000 });
@@ -787,9 +782,9 @@ test.describe('Core user journeys', () => {
       const dialog = page.getByRole('dialog', { name: /Mark Invoice as Paid/i });
       await expect(dialog).toBeVisible({ timeout: 10000 });
       await expect(dialog).toHaveAttribute('aria-modal', 'true');
-      await expect.poll(() => dialog.evaluate((el) => el.contains(document.activeElement))).toBe(
-        true
-      );
+      await expect
+        .poll(() => dialog.evaluate((el) => el.contains(document.activeElement)))
+        .toBe(true);
       await expect(dialog.getByRole('button', { name: /confirm payment/i })).toBeVisible();
 
       await page.keyboard.press('Escape');

@@ -93,7 +93,7 @@ vi.mock('@/constants', () => ({
   TESTNET_XLM_TOKEN_ID: 'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC',
 }));
 
-import { fundInvoice, markPaid, submitInvoice } from '@/utils/soroban';
+import { fundInvoice, markPaid } from '@/utils/soroban';
 import { scValToNative } from '@stellar/stellar-sdk';
 import { parseAmountToUnits } from '@/utils/invoiceSubmission';
 
@@ -143,31 +143,6 @@ describe('financial correctness: markPaid encodes exactly the UI amount', () => 
     const units = parseAmountToUnits('1000.1234567', 7)!;
     await markPaid(PAYER, BigInt(2), units);
     expect(lastEncodedByType('i128')).toStrictEqual(1_000_1234567n);
-  });
-});
-
-describe('financial correctness: submitInvoice encodes amount, due date, and discount', () => {
-  it('encodes the parsed amount as i128 exactly as the UI computed it', async () => {
-    const amountUnits = parseAmountToUnits('250.75', 7)!;
-    await submitInvoice({
-      freelancer: FREELANCER,
-      payer: PAYER,
-      amount: amountUnits,
-      dueDate: 1893456000,
-      discountRate: 500,
-    });
-    expect(lastEncodedByType('i128')).toStrictEqual(amountUnits);
-  });
-
-  it('encodes the discount-rate bps the preview displayed', async () => {
-    await submitInvoice({
-      freelancer: FREELANCER,
-      payer: PAYER,
-      amount: 1_000_000n,
-      dueDate: 1893456000,
-      discountRate: 500, // 5% — what the preview shows as "5%"
-    });
-    expect(lastEncodedByType('u32')).toStrictEqual(500);
   });
 });
 

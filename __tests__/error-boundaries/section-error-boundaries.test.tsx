@@ -121,15 +121,19 @@ vi.mock('@/components/stats/StatsVolumeChart', () => ({ default: () => null }));
 vi.mock('@/components/stats/StatsTokenBreakdown', () => ({ default: () => null }));
 vi.mock('@/components/stats/ProtocolYieldAnalyticsSection', () => ({ default: () => null }));
 
-vi.mock('@/hooks/useInvoices', () => ({
-  useInvoices: () => ({
-    data: [sampleInvoice],
-    isLoading: false,
-    error: null,
-    dataUpdatedAt: Date.now(),
-    refetch: mockRefetch,
-  }),
-}));
+vi.mock('@/hooks/queries', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/hooks/queries')>();
+  return {
+    ...actual,
+    useInvoices: () => ({
+      data: [sampleInvoice],
+      isLoading: false,
+      error: null,
+      dataUpdatedAt: Date.now(),
+      refetch: mockRefetch,
+    }),
+  };
+});
 
 vi.mock('@/hooks/useApprovedTokens', () => ({
   useApprovedTokens: () => ({ tokenMap: new Map(), defaultToken: null }),

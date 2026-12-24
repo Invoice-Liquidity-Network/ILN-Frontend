@@ -324,6 +324,9 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       };
 
       setNotificationsState((prev) => {
+        // A repeated effect (or a second event before the ref syncs) must not
+        // mount the same notification ID twice.
+        if (prev.some((item) => item.id === stableId)) return prev;
         const next = [freshNotification, ...prev].slice(0, MAX_NOTIFICATIONS);
         persistNotifications(next);
         return next;

@@ -96,7 +96,11 @@ describe('GET /api/reminders/preference (#1395)', () => {
     const res = await GET(getRequest(ADDRESS));
     const text = await res.text();
 
-    expect(JSON.parse(text)).toEqual({ exists: true, enabled: true, maskedEmail: 'm***@example.com' });
+    expect(JSON.parse(text)).toEqual({
+      exists: true,
+      enabled: true,
+      maskedEmail: 'm***@example.com',
+    });
     expect(text).not.toContain(RAW_EMAIL);
     expect(res.headers.get('Cache-Control')).toBe('no-store, max-age=0');
   });

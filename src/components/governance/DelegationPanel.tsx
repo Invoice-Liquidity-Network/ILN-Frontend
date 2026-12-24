@@ -24,7 +24,7 @@ import {
 
 export const DelegationPanel: React.FC = () => {
   const { address, isConnected, signTx } = useWallet();
-  const { execute, loading: txLoading, signingModal } = useTransaction();
+  const { execute, loading: txLoading, signingModal, error: txError } = useTransaction();
 
   const [delegateAddress, setDelegateAddress] = useState('');
   const [resolvedDelegate, setResolvedDelegate] = useState('');
@@ -230,7 +230,7 @@ export const DelegationPanel: React.FC = () => {
       aria-busy={isLoading}
     >
       {isLoading ? (
-        <p role="status" className="sr-only">
+        <p role="status" aria-label="Loading your delegation status…" className="sr-only">
           Loading your delegation status…
         </p>
       ) : null}
@@ -249,6 +249,15 @@ export const DelegationPanel: React.FC = () => {
           >
             Retry
           </button>
+        </div>
+      ) : null}
+      {txError ? (
+        <div
+          role="alert"
+          className="mb-6 p-4 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 rounded-2xl text-red-700 dark:text-red-400 text-sm flex items-center space-x-2"
+        >
+          <AlertCircle className="w-5 h-5 flex-shrink-0" />
+          <span>{txError}</span>
         </div>
       ) : null}
       {!delegationWritable ? (

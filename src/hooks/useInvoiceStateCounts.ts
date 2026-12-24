@@ -35,7 +35,9 @@ export function reconcileInvoiceStateCounts(invoices: Invoice[]): ReconciledInvo
   }
 
   for (const inv of deduped) {
-    const status = String(inv.status ?? '').trim().toUpperCase();
+    const status = String(inv.status ?? '')
+      .trim()
+      .toUpperCase();
     if (!status) continue;
     map[status] = (map[status] || 0) + 1;
   }

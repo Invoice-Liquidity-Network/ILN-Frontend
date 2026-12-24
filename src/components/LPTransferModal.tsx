@@ -11,13 +11,7 @@ import type { ApprovedToken } from '@/hooks/useApprovedTokens';
 import DestinationConfirmationInput from './DestinationConfirmationInput';
 import { getRpcClient } from '@/utils/rpc-client';
 import { getInclusionFee } from '@/utils/fees';
-import {
-  TransactionBuilder,
-  Operation,
-  Address,
-  nativeToScVal,
-  rpc,
-} from '@stellar/stellar-sdk';
+import { TransactionBuilder, Operation, Address, nativeToScVal, rpc } from '@stellar/stellar-sdk';
 import {
   CONTRACT_ID,
   NETWORK_PASSPHRASE,

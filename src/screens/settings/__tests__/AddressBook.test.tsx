@@ -7,7 +7,7 @@
  *  - #864  save-failure handling: error toast shown, edit form stays open
  */
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AddressBookPage from '../AddressBook';
 import type { AddressBookResult } from '@/hooks/useAddressBook';
@@ -24,83 +24,56 @@ vi.mock('@/context/ToastContext', () => ({
   useToast: () => ({ addToast: addToastMock }),
 }));
 
-const addAddressMock = vi.fn(() => true);
-const deleteAddressMock = vi.fn();
-const searchAddressesMock = vi.fn();
-const retryHydrationMock = vi.fn();
-const clearCorruptedStateMock = vi.fn();
-
-const { mockState } = vi.hoisted(() => ({
-  mockState: {
-    addressBook: [
-      {
-        id: '1',
-        address: 'GALICEALICEALICEALICEALICEALICEALICEALICEALICEALICEALICE12',
-        nickname: 'Alice',
-      },
-      {
-        id: '2',
-        address: 'GBOBBOBBOBBOBBOBBOBBOBBOBBOBBOBBOBBOBBOBBOBBOBBOBBOB1234',
-        nickname: 'Bob',
-      },
-    ] as Array<{ id: string; address: string; nickname: string }>,
-    addAddress: vi.fn<[string, string], AddressBookResult>(() => ({ ok: true })),
-    updateAddress: vi.fn<
-      [string, Partial<{ address: string; nickname: string }>],
-      AddressBookResult
-    >(() => ({ ok: true })),
-    deleteAddress: vi.fn<[string], void>(),
-    searchAddresses: vi.fn<[string], Array<{ id: string; address: string; nickname: string }>>(),
-  },
-}));
-
-let mockHookState: Record<string, unknown> = {
-  addressBook,
-  addAddress: addAddressMock,
-  deleteAddress: deleteAddressMock,
-  searchAddresses: searchAddressesMock,
-  isLoading: false,
-  isDegraded: false,
-  error: null,
-  validationIssues: null,
-  retryHydration: retryHydrationMock,
-  clearCorruptedState: clearCorruptedStateMock,
-};
-
-vi.mock('@/hooks/useAddressBook', () => ({
-  default: () => mockHookState,
-}));
-
-// ── Valid Stellar addresses used throughout tests ─────────────────────────────
-
 const VALID_ADDRESS_ALICE = 'GALICEALICEALICEALICEALICEALICEALICEALICEALICEALICEALICE12';
 const VALID_ADDRESS_BOB = 'GBOBBOBBOBBOBBOBBOBBOBBOBBOBBOBBOBBOBBOBBOBBOBBOBBOB1234';
 const VALID_ADDRESS_CAROL = 'GCAROLCAROLCAROLCAROLCAROLCAROLCAROLCAROLCAROLCAROLCARO12';
 
+type Entry = { id: string; address: string; nickname: string };
+
+const { mockState } = vi.hoisted(() => ({
+  mockState: {
+    addressBook: [] as Entry[],
+    status: 'ready' as 'idle' | 'loading' | 'ready' | 'unavailable',
+    recovery: null as string | null,
+    dismissRecovery: vi.fn(),
+    addAddress: vi.fn(),
+    updateAddress: vi.fn(),
+    deleteAddress: vi.fn(),
+    searchAddresses: vi.fn(),
+  },
+}));
+
+vi.mock('@/hooks/useAddressBook', () => ({
+  __esModule: true,
+  default: () => mockState,
+}));
+
 describe('AddressBookPage', () => {
   beforeEach(() => {
     addToastMock.mockClear();
-    updateToastMock.mockClear();
-    addAddressMock.mockReset();
-    addAddressMock.mockReturnValue(true);
-    deleteAddressMock.mockClear();
-    retryHydrationMock.mockClear();
-    clearCorruptedStateMock.mockClear();
-    searchAddressesMock.mockReset();
-    searchAddressesMock.mockReturnValue(addressBook);
-
-    mockHookState = {
-      addressBook,
-      addAddress: addAddressMock,
-      deleteAddress: deleteAddressMock,
-      searchAddresses: searchAddressesMock,
-      isLoading: false,
-      isDegraded: false,
-      error: null,
-      validationIssues: null,
-      retryHydration: retryHydrationMock,
-      clearCorruptedState: clearCorruptedStateMock,
-    };
+    mockState.addressBook = [
+      { id: '1', address: VALID_ADDRESS_ALICE, nickname: 'Alice' },
+      { id: '2', address: VALID_ADDRESS_BOB, nickname: 'Bob' },
+    ];
+    mockState.status = 'ready';
+    mockState.recovery = null;
+    mockState.dismissRecovery.mockReset();
+    mockState.addAddress.mockReset();
+    mockState.addAddress.mockReturnValue({ ok: true } satisfies AddressBookResult);
+    mockState.updateAddress.mockReset();
+    mockState.updateAddress.mockResolvedValue({ ok: true } satisfies AddressBookResult);
+    mockState.deleteAddress.mockReset();
+    mockState.deleteAddress.mockResolvedValue(undefined);
+    mockState.searchAddresses.mockReset();
+    mockState.searchAddresses.mockImplementation((query: string) => {
+      if (!query) return mockState.addressBook;
+      const lower = query.toLowerCase();
+      return mockState.addressBook.filter(
+        (entry) =>
+          entry.nickname.toLowerCase().includes(lower) ||
+          entry.address.toLowerCase().includes(lower)
+      );
+    });
   });
 
   // ── Rendering ───────────────────────────────────────────────────────────────
@@ -109,27 +82,31 @@ describe('AddressBookPage', () => {
     render(<AddressBookPage />);
     expect(screen.getByText('Alice')).toBeInTheDocument();
     expect(screen.getByText('Bob')).toBeInTheDocument();
+    expect(screen.getByText('GALICE...CE12')).toBeInTheDocument();
   });
 
   it('shows an empty state when there are no matching addresses', () => {
-    mockState.searchAddresses.mockReturnValue([]);
+    mockState.addressBook = [];
     render(<AddressBookPage />);
     expect(screen.getByText('addressBook.noAddresses')).toBeInTheDocument();
   });
 
   // ── Add validation (#863) ────────────────────────────────────────────────────
 
-  it('shows missingFields error when adding without both fields', () => {
+  it('shows missingFields error when adding without both fields', async () => {
     mockState.addAddress.mockReturnValue({ ok: false, error: 'MISSING_FIELDS' });
     render(<AddressBookPage />);
     fireEvent.click(screen.getByText('addressBook.addAddress'));
-    expect(addToastMock).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'error', title: 'addressBook.errors.missingFields' })
+    await waitFor(() =>
+      expect(addToastMock).toHaveBeenCalledWith({
+        type: 'error',
+        title: 'addressBook.errors.missingFields',
+      })
     );
     expect(mockState.addAddress).toHaveBeenCalledWith('', '');
   });
 
-  it('shows invalidAddress error when address format is wrong', () => {
+  it('shows invalidAddress error when address format is wrong', async () => {
     mockState.addAddress.mockReturnValue({ ok: false, error: 'INVALID_ADDRESS' });
     render(<AddressBookPage />);
     fireEvent.change(screen.getByPlaceholderText('addressBook.stellarAddressPlaceholder'), {
@@ -139,12 +116,15 @@ describe('AddressBookPage', () => {
       target: { value: 'Bad Addr' },
     });
     fireEvent.click(screen.getByText('addressBook.addAddress'));
-    expect(addToastMock).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'error', title: 'addressBook.errors.invalidAddress' })
+    await waitFor(() =>
+      expect(addToastMock).toHaveBeenCalledWith({
+        type: 'error',
+        title: 'addressBook.errors.invalidAddress',
+      })
     );
   });
 
-  it('shows duplicateAddress error when address already exists', () => {
+  it('shows duplicateAddress error when address already exists', async () => {
     mockState.addAddress.mockReturnValue({ ok: false, error: 'DUPLICATE_ADDRESS' });
     render(<AddressBookPage />);
     fireEvent.change(screen.getByPlaceholderText('addressBook.stellarAddressPlaceholder'), {
@@ -154,12 +134,15 @@ describe('AddressBookPage', () => {
       target: { value: 'Duplicate' },
     });
     fireEvent.click(screen.getByText('addressBook.addAddress'));
-    expect(addToastMock).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'error', title: 'addressBook.errors.duplicateAddress' })
+    await waitFor(() =>
+      expect(addToastMock).toHaveBeenCalledWith({
+        type: 'error',
+        title: 'addressBook.errors.duplicateAddress',
+      })
     );
   });
 
-  it('adds a new address and clears the form on success', () => {
+  it('adds a new address and clears the form on success', async () => {
     render(<AddressBookPage />);
     fireEvent.change(screen.getByPlaceholderText('addressBook.stellarAddressPlaceholder'), {
       target: { value: VALID_ADDRESS_CAROL },
@@ -169,34 +152,20 @@ describe('AddressBookPage', () => {
     });
     fireEvent.click(screen.getByText('addressBook.addAddress'));
 
-    expect(mockState.addAddress).toHaveBeenCalledWith(VALID_ADDRESS_CAROL, 'Carol');
-    expect(addToastMock).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'success', title: 'addressBook.success.added' })
+    await waitFor(() =>
+      expect(mockState.addAddress).toHaveBeenCalledWith(VALID_ADDRESS_CAROL, 'Carol')
     );
-    // Form inputs should be cleared after a successful add
+    expect(addToastMock).toHaveBeenCalledWith({
+      type: 'success',
+      title: 'addressBook.success.added',
+    });
     expect(screen.getByPlaceholderText('addressBook.stellarAddressPlaceholder')).toHaveValue('');
     expect(screen.getByPlaceholderText('addressBook.nicknamePlaceholder')).toHaveValue('');
   });
 
-  it('shows error toast when adding invalid address format fails validation', () => {
-    addAddressMock.mockReturnValue(false);
-    render(<AddressBookPage />);
+  // ── Edit ─────────────────────────────────────────────────────────────────────
 
-    fireEvent.change(screen.getByPlaceholderText('addressBook.stellarAddressPlaceholder'), {
-      target: { value: 'invalid address with spaces' },
-    });
-    fireEvent.change(screen.getByPlaceholderText('addressBook.nicknamePlaceholder'), {
-      target: { value: 'Bad Format' },
-    });
-    fireEvent.click(screen.getByText('addressBook.addAddress'));
-
-    expect(addAddressMock).toHaveBeenCalled();
-    expect(addToastMock).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'error', title: 'Invalid address or format rejected' })
-    );
-  });
-
-  it('deletes an address', () => {
+  it('opens the edit form with the selected entry values', () => {
     render(<AddressBookPage />);
     fireEvent.click(screen.getAllByTitle('addressBook.edit')[0]);
 
@@ -204,12 +173,10 @@ describe('AddressBookPage', () => {
     expect(screen.getByLabelText('addressBook.editNicknameLabel')).toHaveValue('Alice');
   });
 
-  it('saves the edited values and shows a success toast', () => {
+  it('saves the edited values and shows a success toast', async () => {
     render(<AddressBookPage />);
-    // Enter edit mode for the first entry (Alice)
     fireEvent.click(screen.getAllByTitle('addressBook.edit')[0]);
 
-    // Change both fields
     fireEvent.change(screen.getByLabelText('addressBook.editAddressLabel'), {
       target: { value: VALID_ADDRESS_CAROL },
     });
@@ -217,43 +184,36 @@ describe('AddressBookPage', () => {
       target: { value: 'Alice Renamed' },
     });
 
-    // Simulate hook writing the new values into addressBook state
-    mockState.addressBook = [
-      { id: '1', address: VALID_ADDRESS_CAROL, nickname: 'Alice Renamed' },
-      { id: '2', address: VALID_ADDRESS_BOB, nickname: 'Bob' },
-    ];
-    mockState.searchAddresses.mockImplementation(() => mockState.addressBook);
-
     fireEvent.click(screen.getByText('addressBook.save'));
 
-    expect(mockState.updateAddress).toHaveBeenCalledWith('1', {
-      address: VALID_ADDRESS_CAROL,
-      nickname: 'Alice Renamed',
-    });
-    expect(addToastMock).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'success', title: 'addressBook.success.updated' })
+    await waitFor(() =>
+      expect(mockState.updateAddress).toHaveBeenCalledWith('1', {
+        address: VALID_ADDRESS_CAROL,
+        nickname: 'Alice Renamed',
+      })
     );
-    // Edit form should close after a successful save
-    expect(screen.queryByText('addressBook.save')).not.toBeInTheDocument();
+    expect(addToastMock).toHaveBeenCalledWith({
+      type: 'success',
+      title: 'addressBook.success.updated',
+    });
+    await waitFor(() => expect(screen.queryByText('addressBook.save')).not.toBeInTheDocument());
   });
 
-  it('edit-save-rerender: re-render shows the new nickname after save', () => {
+  it('edit-save-rerender: re-render shows the new nickname after save', async () => {
     const { rerender } = render(<AddressBookPage />);
     fireEvent.click(screen.getAllByTitle('addressBook.edit')[0]);
     fireEvent.change(screen.getByLabelText('addressBook.editNicknameLabel'), {
       target: { value: 'Alice Updated' },
     });
 
-    // Simulate the hook updating its state after updateAddress
     mockState.addressBook = [
       { id: '1', address: VALID_ADDRESS_ALICE, nickname: 'Alice Updated' },
       { id: '2', address: VALID_ADDRESS_BOB, nickname: 'Bob' },
     ];
-    mockState.searchAddresses.mockImplementation(() => mockState.addressBook);
 
     fireEvent.click(screen.getByText('addressBook.save'));
+    await waitFor(() => expect(screen.queryByText('addressBook.save')).not.toBeInTheDocument());
 
-    // Re-render with the updated hook state
     rerender(<AddressBookPage />);
 
     expect(screen.getByText('Alice Updated')).toBeInTheDocument();
@@ -268,31 +228,30 @@ describe('AddressBookPage', () => {
     });
     fireEvent.click(screen.getByText('addressBook.cancel'));
 
-    // Edit form should be gone
     expect(screen.queryByText('addressBook.save')).not.toBeInTheDocument();
-    // updateAddress should never have been called
     expect(mockState.updateAddress).not.toHaveBeenCalled();
   });
 
   // ── Save-failure rollback (#864) ─────────────────────────────────────────────
 
-  it('shows saveFailed error and keeps the edit form open when update persistence fails', () => {
-    mockState.updateAddress.mockReturnValue({ ok: false, error: 'PERSIST_FAILED' });
+  it('shows saveFailed error and keeps the edit form open when update persistence fails', async () => {
+    mockState.updateAddress.mockResolvedValue({ ok: false, error: 'PERSIST_FAILED' });
 
     render(<AddressBookPage />);
     fireEvent.click(screen.getAllByTitle('addressBook.edit')[0]);
     fireEvent.click(screen.getByText('addressBook.save'));
 
-    // Error toast shown
-    expect(addToastMock).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'error', title: 'addressBook.errors.saveFailed' })
+    await waitFor(() =>
+      expect(addToastMock).toHaveBeenCalledWith({
+        type: 'error',
+        title: 'addressBook.errors.saveFailed',
+      })
     );
-    // Edit form stays open so the user can retry — success toast NOT shown
     expect(screen.getByText('addressBook.save')).toBeInTheDocument();
     expect(addToastMock).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
   });
 
-  it('shows saveFailed error and keeps add form values when add persistence fails', () => {
+  it('shows saveFailed error and keeps add form values when add persistence fails', async () => {
     mockState.addAddress.mockReturnValue({ ok: false, error: 'PERSIST_FAILED' });
 
     render(<AddressBookPage />);
@@ -304,18 +263,20 @@ describe('AddressBookPage', () => {
     });
     fireEvent.click(screen.getByText('addressBook.addAddress'));
 
-    expect(addToastMock).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'error', title: 'addressBook.errors.saveFailed' })
+    await waitFor(() =>
+      expect(addToastMock).toHaveBeenCalledWith({
+        type: 'error',
+        title: 'addressBook.errors.saveFailed',
+      })
     );
-    // Form values are preserved so the user does not have to re-type
     expect(screen.getByPlaceholderText('addressBook.stellarAddressPlaceholder')).toHaveValue(
       VALID_ADDRESS_CAROL
     );
     expect(screen.getByPlaceholderText('addressBook.nicknamePlaceholder')).toHaveValue('Carol');
   });
 
-  it('shows invalidAddress error when saving an edit with a bad format', () => {
-    mockState.updateAddress.mockReturnValue({ ok: false, error: 'INVALID_ADDRESS' });
+  it('shows invalidAddress error when saving an edit with a bad format', async () => {
+    mockState.updateAddress.mockResolvedValue({ ok: false, error: 'INVALID_ADDRESS' });
 
     render(<AddressBookPage />);
     fireEvent.click(screen.getAllByTitle('addressBook.edit')[0]);
@@ -324,15 +285,17 @@ describe('AddressBookPage', () => {
     });
     fireEvent.click(screen.getByText('addressBook.save'));
 
-    expect(addToastMock).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'error', title: 'addressBook.errors.invalidAddress' })
+    await waitFor(() =>
+      expect(addToastMock).toHaveBeenCalledWith({
+        type: 'error',
+        title: 'addressBook.errors.invalidAddress',
+      })
     );
-    // Edit form stays open
     expect(screen.getByText('addressBook.save')).toBeInTheDocument();
   });
 
-  it('shows duplicateAddress error when saving an edit that collides with another entry', () => {
-    mockState.updateAddress.mockReturnValue({ ok: false, error: 'DUPLICATE_ADDRESS' });
+  it('shows duplicateAddress error when saving an edit that collides with another entry', async () => {
+    mockState.updateAddress.mockResolvedValue({ ok: false, error: 'DUPLICATE_ADDRESS' });
 
     render(<AddressBookPage />);
     fireEvent.click(screen.getAllByTitle('addressBook.edit')[0]);
@@ -341,63 +304,55 @@ describe('AddressBookPage', () => {
     });
     fireEvent.click(screen.getByText('addressBook.save'));
 
-    expect(addToastMock).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'error', title: 'addressBook.errors.duplicateAddress' })
+    await waitFor(() =>
+      expect(addToastMock).toHaveBeenCalledWith({
+        type: 'error',
+        title: 'addressBook.errors.duplicateAddress',
+      })
     );
     expect(screen.getByText('addressBook.save')).toBeInTheDocument();
   });
 
   // ── Delete ───────────────────────────────────────────────────────────────────
 
-  it('deletes an address', () => {
+  it('deletes an address', async () => {
     render(<AddressBookPage />);
     fireEvent.click(screen.getAllByTitle('addressBook.delete')[0]);
-    expect(mockState.deleteAddress).toHaveBeenCalledWith('1');
-    expect(addToastMock).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'success', title: 'addressBook.success.deleted' })
-    );
+    await waitFor(() => expect(mockState.deleteAddress).toHaveBeenCalledWith('1'));
+    expect(addToastMock).toHaveBeenCalledWith({
+      type: 'success',
+      title: 'addressBook.success.deleted',
+    });
   });
 
   // ── Search ───────────────────────────────────────────────────────────────────
 
   it('updates the search query and shows a filtered count when it differs from the full list', () => {
-    mockState.searchAddresses.mockReturnValue([mockState.addressBook[0]]);
     render(<AddressBookPage />);
     fireEvent.change(screen.getByPlaceholderText('addressBook.searchPlaceholder'), {
       target: { value: 'Alice' },
     });
     expect(mockState.searchAddresses).toHaveBeenCalledWith('Alice');
+    expect(screen.getByText(/1 addressBook\.shownOf/)).toBeInTheDocument();
   });
 
-  it('displays a warning banner when storage is in degraded mode', () => {
-    mockHookState.isDegraded = true;
+  // ── Storage state ────────────────────────────────────────────────────────────
+
+  it('displays an unavailable alert when address book storage is unavailable', () => {
+    mockState.status = 'unavailable';
     render(<AddressBookPage />);
-    expect(screen.getByRole('status')).toHaveTextContent(/safe degraded mode/i);
+    expect(screen.getByRole('alert')).toHaveTextContent('addressBook.errors.storageUnavailable');
   });
 
-  it('displays an error alert with retry and reset recovery actions on hydration error', () => {
-    mockHookState.error =
-      'Wallet ownership mismatch: stored address book does not belong to active wallet.';
+  it('shows a dismissible recovery notice when stored data was rejected', () => {
+    mockState.recovery = 'TAMPERED';
     render(<AddressBookPage />);
 
-    expect(screen.getByRole('alert')).toHaveTextContent(/Wallet ownership mismatch/i);
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('addressBook.recovery.title');
+    expect(alert).toHaveTextContent('addressBook.recovery.TAMPERED');
 
-    fireEvent.click(screen.getByRole('button', { name: /retry/i }));
-    expect(retryHydrationMock).toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole('button', { name: /reset/i }));
-    expect(clearCorruptedStateMock).toHaveBeenCalled();
-  });
-
-  it('displays validation issues banner when records are excluded during hydration', () => {
-    mockHookState.validationIssues = {
-      rejectedCount: 2,
-      reasons: ['Unknown fields', 'Malformed address'],
-    };
-    render(<AddressBookPage />);
-
-    expect(
-      screen.getByText(/2 malformed record\(s\) excluded during validation/i)
-    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'addressBook.recovery.dismiss' }));
+    expect(mockState.dismissRecovery).toHaveBeenCalled();
   });
 });

@@ -154,7 +154,7 @@ describe('/api/auth SEP-10 endpoints', () => {
 
     expect(response.status).toBe(401);
     await expect(response.json()).resolves.toMatchObject({ code: 'challenge_expired' });
-    expect(challengeStore.consume).toHaveBeenCalledOnce();
+    expect(challengeStore.consume).not.toHaveBeenCalled();
   });
 
   it('issues a short-lived wallet-bound JWT once and rejects replay', async () => {

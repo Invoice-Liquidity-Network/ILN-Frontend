@@ -43,11 +43,12 @@ export default function DisputeInvoiceModal({
     try {
       await preflightInvoiceState(invoice);
       const tx = await disputeInvoice(address, invoice.id, reasonHash);
-      const txHash = await execute(tx, {
+      const result = await execute(tx, {
         expectedAction: 'dispute_invoice',
         title: t('moneyFlows.dispute.action'),
       });
-      if (txHash) {
+      if (result.ok) {
+        const txHash = result.result;
         addToast({
           type: 'success',
           title: t('moneyFlows.dispute.successTitle'),

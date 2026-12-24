@@ -1,7 +1,7 @@
 /**
  * Accessibility tests for routes not covered by dedicated a11y test files:
  * /tokens, /roadmap, /leaderboard, /referrals, /payer, /freelancer,
- * /admin, /dashboard, /lp, /pay, /submit, /stats, /offline
+ * /admin, /dashboard, /lp, /payer, /submit, /stats, /offline
  *
  * Each test mocks external dependencies and runs jest-axe against the page.
  */
@@ -119,17 +119,17 @@ describe('Accessibility — Uncovered routes', () => {
     await expectNoA11yViolations(LP);
   });
 
-  it('/pay has no violations', async () => {
+  it('/payer has no violations', async () => {
     vi.mock('@/utils/soroban', () => ({
       getAllInvoices: vi.fn().mockResolvedValue([]),
     }));
-    const Pay = (await import('@/app/pay/page')).default;
+    const Pay = (await import('@/app/payer/page')).default;
     await expectNoA11yViolations(Pay);
   });
 
   it('/submit has no violations', async () => {
     vi.mock('@/utils/soroban', () => ({
-      submitInvoice: vi.fn().mockResolvedValue({}),
+      submitInvoiceTransaction: vi.fn().mockResolvedValue({}),
     }));
     const Submit = (await import('@/app/submit/page')).default;
     await expectNoA11yViolations(Submit);

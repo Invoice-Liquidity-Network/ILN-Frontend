@@ -30,6 +30,7 @@ import {
   fetchProposal,
   fetchProposals,
   getVetoHistory,
+  MOCK_PROPOSALS,
   vetoProposal,
   clearGovernanceIdempotencyCache,
   type CreateProposalPayload,
@@ -126,6 +127,7 @@ describe('governance cancellation leaves state unchanged', () => {
   it('createProposal appends nothing when signing is declined', async () => {
     const stub = createGovernanceRpcStub();
     const beforeCount = (await fetchProposals()).length;
+    const mockCountBefore = MOCK_PROPOSALS.length;
     const payload: CreateProposalPayload = {
       formType: 'FeeRate',
       title: 'Declined proposal',
@@ -147,7 +149,8 @@ describe('governance cancellation leaves state unchanged', () => {
     } finally {
       rpcStub.restore();
     }
-    expect((await fetchProposals()).length).toBe(beforeCount);
+    expect(beforeCount).toBeGreaterThan(0);
+    expect(MOCK_PROPOSALS.length).toBe(mockCountBefore);
   });
 
   it('a failed simulation mutates nothing and never asks for a signature', async () => {

@@ -7,10 +7,10 @@ import { Invoice, TokenMetadata } from '../src/utils/soroban';
 vi.mock('../src/utils/format', () => ({
   formatTokenAmount: (v: bigint, token?: TokenMetadata) => {
     if (!token) return v.toString();
-    return (Number(v) / 10 ** token.decimals).toLocaleString('en-US', {
+    return `${(Number(v) / 10 ** token.decimals).toLocaleString('en-US', {
       minimumFractionDigits: 2,
       maximumFractionDigits: token.decimals,
-    });
+    })} ${token.symbol}`;
   },
   tokenAmountToNumber: (v: bigint, token?: { decimals: number }) =>
     Number(v) / 10 ** (token?.decimals ?? 7),
@@ -59,7 +59,7 @@ describe('PartialPaymentModal', () => {
 
       // Should show payment progress: 300 / 1000
       expect(screen.getByText(/Payment Progress/)).toBeInTheDocument();
-      expect(screen.getByText(/300\.00 \/ 1,000\.00 USDC/)).toBeInTheDocument();
+      expect(screen.getByText('300.00 USDC / 1,000.00 USDC')).toBeInTheDocument();
       expect(screen.getByText(/Remaining: 700\.00 USDC/)).toBeInTheDocument();
     });
 
@@ -76,7 +76,7 @@ describe('PartialPaymentModal', () => {
         />
       );
 
-      expect(screen.getByText(/0\.00 \/ 1,000\.00 USDC/)).toBeInTheDocument();
+      expect(screen.getByText('0.00 USDC / 1,000.00 USDC')).toBeInTheDocument();
       expect(screen.getByText(/Remaining: 1,000\.00 USDC/)).toBeInTheDocument();
     });
   });

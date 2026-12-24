@@ -53,6 +53,11 @@ vi.mock('@/utils/soroban', () => ({
   submitSignedTransaction: (...args: unknown[]) => submitSignedTransactionMock(...args),
 }));
 
+const executeMock = vi.fn();
+vi.mock('@/hooks/useTransaction', () => ({
+  useTransaction: () => ({ execute: executeMock }),
+}));
+
 const isContractEventStreamingActiveMock = vi.fn(() => false);
 vi.mock('@/lib/contract-event-stream-state', () => ({
   isContractEventStreamingActive: () => isContractEventStreamingActiveMock(),
@@ -180,7 +185,7 @@ describe('useFundInvoice', () => {
     useMutationMock.mockClear();
     Object.values(queryClientMock).forEach((fn) => fn.mockClear());
     fundInvoiceMock.mockReset();
-    submitSignedTransactionMock.mockReset();
+    executeMock.mockReset();
     walletState.address = 'GLPADDRESS';
     walletState.signTx = vi.fn();
     addToastMock.mockClear();
@@ -198,87 +203,31 @@ describe('useFundInvoice', () => {
     expect(fundInvoiceMock).not.toHaveBeenCalled();
   });
 
-  it('funds the invoice by building and submitting the signed transaction', async () => {
+  it('builds the funding transaction and submits it through useTransaction', async () => {
     fundInvoiceMock.mockResolvedValue('unsigned-tx');
-    submitSignedTransactionMock.mockResolvedValue({ txHash: 'hash-1' });
+    executeMock.mockResolvedValue({ ok: true, result: { txHash: 'hash-1' } });
     const config = getConfig();
 
     const result = await config.mutationFn(5n);
     expect(fundInvoiceMock).toHaveBeenCalledWith('GLPADDRESS', 5n);
-    expect(submitSignedTransactionMock).toHaveBeenCalledWith({
-      tx: 'unsigned-tx',
-      signTx: walletState.signTx,
+    expect(executeMock).toHaveBeenCalledWith('unsigned-tx', {
+      expectedAction: 'fund_invoice',
+      idempotencyKey: 'fund:5:GLPADDRESS',
     });
     expect(result).toEqual({ txHash: 'hash-1' });
   });
 
-  it('optimistically marks the invoice as Funded in onMutate and returns a rollback snapshot', async () => {
-    const previous = [
-      { id: 5n, status: 'Pending' },
-      { id: 6n, status: 'Pending' },
-    ];
-    queryClientMock.getQueryData.mockReturnValue(previous);
-    let updater: any;
-    queryClientMock.setQueryData.mockImplementation((_key, fn) => {
-      updater = fn;
-    });
-
-    const config = getConfig();
-    const context = await config.onMutate(5n);
-
-    expect(queryClientMock.cancelQueries).toHaveBeenCalledWith({ queryKey: invoiceKeys.all });
-    expect(context).toEqual({ previousInvoices: previous });
-    expect(updater(previous)).toEqual([
-      { id: 5n, status: 'Funded' },
-      { id: 6n, status: 'Pending' },
-    ]);
-  });
-
-  it('skips the optimistic update when there is no cached data yet', async () => {
-    queryClientMock.getQueryData.mockReturnValue(undefined);
+  it('rejects with the execution error when transaction submission fails', async () => {
+    fundInvoiceMock.mockResolvedValue('unsigned-tx');
+    executeMock.mockResolvedValue({ ok: false, error: 'insufficient balance' });
     const config = getConfig();
 
-    await config.onMutate(5n);
-    expect(queryClientMock.setQueryData).not.toHaveBeenCalled();
-  });
-
-  it('rolls back to the previous invoices and shows an error toast on failure', () => {
-    const config = getConfig();
-    const previous = [{ id: 5n, status: 'Pending' }];
-
-    config.onError(new Error('insufficient funds'), 5n, { previousInvoices: previous });
-
-    expect(queryClientMock.setQueryData).toHaveBeenCalledWith(invoiceKeys.all, previous);
-    expect(addToastMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'error',
-        title: 'Funding failed',
-        message: 'insufficient funds',
-      })
-    );
-  });
-
-  it('shows a generic error message for non-Error failures and skips rollback with no context', () => {
-    const config = getConfig();
-    config.onError('boom', 5n, undefined);
-
-    expect(queryClientMock.setQueryData).not.toHaveBeenCalled();
-    expect(addToastMock).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'error', title: 'Funding failed', message: 'Unknown error' })
-    );
+    await expect(config.mutationFn(5n)).rejects.toThrow('insufficient balance');
   });
 
   it('invalidates the invoices query on settle', () => {
     const config = getConfig();
     config.onSettled();
     expect(queryClientMock.invalidateQueries).toHaveBeenCalledWith({ queryKey: invoiceKeys.all });
-  });
-
-  it('shows a success toast on success', () => {
-    const config = getConfig();
-    config.onSuccess();
-    expect(addToastMock).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'success', title: 'Invoice funded successfully!' })
-    );
   });
 });

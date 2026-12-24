@@ -14,19 +14,19 @@ Snapshot: `dev` as of 2026-09-25. Update the tables below as open items land.
 
 ## What is in place
 
-| Capability                                                               | Evidence                                                                                                                                                  | Status   |
-| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
-| `/notifications` inbox with bulk mark-as-read                            | `src/screens/NotificationsPage.tsx` (#609)                                                                                                                | Complete |
-| Documented data source: polled every 60s, not real-time                  | [route-map.md: Notifications Route Data Source](./route-map.md#notifications-route-data-source)                                                           | Complete |
-| Distinct failure modes (`rate-limited`, `circuit-open`, `unavailable`)   | [notifications-service.md](./notifications-service.md), `src/lib/notifications.ts`                                                                        | Complete |
-| Cached notifications kept on `429`/`503`, degraded marker on the bell    | `src/components/NotificationBell.tsx`, `NotificationBell.test.tsx`                                                                                         | Complete |
-| `/api/notifications/[address]` route integration tests, rate limiting    | `__tests__` for the route (#489)                                                                                                                          | Complete |
-| Read state persisted per wallet and synced across tabs                   | `src/context/NotificationContext.tsx` (`storage` events, merge-only read map)                                                                              | Complete |
-| Stale poll for a previous wallet is discarded                            | `NotificationBell.test.tsx`: "ignores a poll that resolves after the wallet changed"                                                                      | Complete |
-| Bounded rendering for high-volume accounts ("Load more", 20 rows/page)   | `useVisibleWindow`, `NotificationsPage.test.tsx` high-volume suite (#985), [load-testing.md](./load-testing.md)                                           | Complete |
-| Screen-reader announcements for toasts and notifications                | [accessibility-audit-toast-notifications.md](./accessibility-audit-toast-notifications.md)                                                                 | Complete |
-| **Category filters on `/notifications` (All, Invoices, Liquidity, Governance, Reputation, Admin)** | `NotificationsPage.tsx`, `notificationHelpers.ts` (`filterNotificationsByCategory`, `countNotificationsByCategory`) (#944)                     | Complete |
-| **Admin events categorized, never misfiled as invoices**                 | `resolveNotificationCategory` in `notificationHelpers.ts`, used by `NotificationBell` merge (#944)                                                        | Complete |
+| Capability                                                                                         | Evidence                                                                                                                   | Status   |
+| -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | -------- |
+| `/notifications` inbox with bulk mark-as-read                                                      | `src/screens/NotificationsPage.tsx` (#609)                                                                                 | Complete |
+| Documented data source: polled every 60s, not real-time                                            | [route-map.md: Notifications Route Data Source](./route-map.md#notifications-route-data-source)                            | Complete |
+| Distinct failure modes (`rate-limited`, `circuit-open`, `unavailable`)                             | [notifications-service.md](./notifications-service.md), `src/lib/notifications.ts`                                         | Complete |
+| Cached notifications kept on `429`/`503`, degraded marker on the bell                              | `src/components/NotificationBell.tsx`, `NotificationBell.test.tsx`                                                         | Complete |
+| `/api/notifications/[address]` route integration tests, rate limiting                              | `__tests__` for the route (#489)                                                                                           | Complete |
+| Read state persisted per wallet and synced across tabs                                             | `src/context/NotificationContext.tsx` (`storage` events, merge-only read map)                                              | Complete |
+| Stale poll for a previous wallet is discarded                                                      | `NotificationBell.test.tsx`: "ignores a poll that resolves after the wallet changed"                                       | Complete |
+| Bounded rendering for high-volume accounts ("Load more", 20 rows/page)                             | `useVisibleWindow`, `NotificationsPage.test.tsx` high-volume suite (#985), [load-testing.md](./load-testing.md)            | Complete |
+| Screen-reader announcements for toasts and notifications                                           | [accessibility-audit-toast-notifications.md](./accessibility-audit-toast-notifications.md)                                 | Complete |
+| **Category filters on `/notifications` (All, Invoices, Liquidity, Governance, Reputation, Admin)** | `NotificationsPage.tsx`, `notificationHelpers.ts` (`filterNotificationsByCategory`, `countNotificationsByCategory`) (#944) | Complete |
+| **Admin events categorized, never misfiled as invoices**                                           | `resolveNotificationCategory` in `notificationHelpers.ts`, used by `NotificationBell` merge (#944)                         | Complete |
 
 ## Category filtering (#944)
 
@@ -43,14 +43,14 @@ The **admin audit log** (`src/lib/auditLog.ts`) is Sentry-only telemetry for adm
 
 ## Residual risk
 
-| Risk                                                                                              | Mitigation / owner                                                                                   | Accepted? |
-| ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | --------- |
-| No push channel: notifications can take 60s+ (longer in throttled background tabs) to appear      | Documented in route-map.md; revisit if the backend adds an SSE/WebSocket feed                        | Yes       |
-| Read state does not sync across devices (frontend never writes read state back)                   | Documented; needs a backend write endpoint                                                           | Yes       |
-| Only the latest 50 notifications are cached per wallet, so filter counts reflect that window      | `MAX_NOTIFICATIONS`; server-side category query would be needed for full history                     | Yes       |
-| Admin categorization depends on the backend sending `category: "admin"` or one of the admin types | `resolveNotificationCategory` type list; coordinate new admin types with the backend team            | Yes       |
-| `NotificationEventPoller` (client-derived invoice/governance/reputation events) is not mounted    | Documented in route-map.md; the backend service is the only live source                              | Yes       |
-| Selected filter is not persisted in the URL or across reloads                                     | Low impact; follow-up if users ask for shareable filtered views                                      | Yes       |
+| Risk                                                                                              | Mitigation / owner                                                                        | Accepted? |
+| ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | --------- |
+| No push channel: notifications can take 60s+ (longer in throttled background tabs) to appear      | Documented in route-map.md; revisit if the backend adds an SSE/WebSocket feed             | Yes       |
+| Read state does not sync across devices (frontend never writes read state back)                   | Documented; needs a backend write endpoint                                                | Yes       |
+| Only the latest 50 notifications are cached per wallet, so filter counts reflect that window      | `MAX_NOTIFICATIONS`; server-side category query would be needed for full history          | Yes       |
+| Admin categorization depends on the backend sending `category: "admin"` or one of the admin types | `resolveNotificationCategory` type list; coordinate new admin types with the backend team | Yes       |
+| `NotificationEventPoller` (client-derived invoice/governance/reputation events) is not mounted    | Documented in route-map.md; the backend service is the only live source                   | Yes       |
+| Selected filter is not persisted in the URL or across reloads                                     | Low impact; follow-up if users ask for shareable filtered views                           | Yes       |
 
 ## Related documents
 

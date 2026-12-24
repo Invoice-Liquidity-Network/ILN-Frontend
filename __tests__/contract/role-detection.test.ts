@@ -30,12 +30,19 @@ vi.mock('@stellar/stellar-sdk', async (importOriginal) => {
       })),
     },
     TransactionBuilder: vi.fn(function (this: any) {
-      this.addOperation = vi.fn().mockReturnThis();
+      this.operations = [];
+      this.addOperation = vi.fn((op: any) => {
+        this.operations.push(op);
+        return this;
+      });
       this.setTimeout = vi.fn().mockReturnThis();
-      this.build = vi.fn(() => ({}));
+      this.build = vi.fn(() => ({ operations: this.operations }));
     }),
     Operation: {
-      invokeContractFunction: vi.fn(() => ({})),
+      invokeContractFunction: vi.fn((op: any) => ({
+        functionName: () => op.function,
+        args: op.args ?? [],
+      })),
     },
     Account: vi.fn(function (this: any, address: string) {
       this.accountId = () => address;
@@ -67,24 +74,29 @@ describe('Wallet Role Detection Integration Tests', () => {
     vi.clearAllMocks();
   });
 
-  it('detects freelancer role when list_invoices_by_submitter returns invoices', async () => {
-    mockServer.simulateTransaction.mockImplementation(async () => {
-      return {
-        result: {
-          retval: [
-            {
-              id: 1n,
-              freelancer: TEST_ADDR,
-              payer: 'GPAYER123',
-              amount: 1000n,
-              due_date: 1700000000n,
-              discount_rate: 200,
-              status: { Pending: {} },
-            },
-          ],
-        },
-      };
+  function mockInvoiceViews(invoices: any[]) {
+    mockServer.simulateTransaction.mockImplementation(async (tx: any) => {
+      const call = tx?.operations?.[0];
+      if (call?.functionName?.() === 'get_invoice') {
+        const id = call.args?.[0];
+        return { result: { retval: invoices.find((invoice) => invoice.id === id) } };
+      }
+      return { result: { retval: invoices } };
     });
+  }
+
+  it('detects freelancer role when list_invoices_by_submitter returns invoices', async () => {
+    mockInvoiceViews([
+      {
+        id: 1n,
+        freelancer: TEST_ADDR,
+        payer: TEST_ADDR,
+        amount: 1000n,
+        due_date: 1700000000n,
+        discount_rate: 200,
+        status: { Pending: {} },
+      },
+    ]);
 
     const submitterInvoices = await listInvoicesBySubmitter(TEST_ADDR);
     const payerInvoices = await listInvoicesByPayer(TEST_ADDR);
@@ -98,24 +110,18 @@ describe('Wallet Role Detection Integration Tests', () => {
   });
 
   it('detects multiple roles (freelancer, payer, lp) when all view functions return invoices', async () => {
-    mockServer.simulateTransaction.mockImplementation(async () => {
-      return {
-        result: {
-          retval: [
-            {
-              id: 101n,
-              freelancer: TEST_ADDR,
-              payer: TEST_ADDR,
-              funder: TEST_ADDR,
-              amount: 5000n,
-              due_date: 1700000000n,
-              discount_rate: 150,
-              status: { Funded: {} },
-            },
-          ],
-        },
-      };
-    });
+    mockInvoiceViews([
+      {
+        id: 101n,
+        freelancer: TEST_ADDR,
+        payer: TEST_ADDR,
+        funder: TEST_ADDR,
+        amount: 5000n,
+        due_date: 1700000000n,
+        discount_rate: 150,
+        status: { Funded: {} },
+      },
+    ]);
 
     const roles = await getWalletRoles(TEST_ADDR);
     expect(roles).toContain('freelancer');
@@ -124,13 +130,7 @@ describe('Wallet Role Detection Integration Tests', () => {
   });
 
   it('returns empty roles array when user has no invoices across views', async () => {
-    mockServer.simulateTransaction.mockImplementation(async () => {
-      return {
-        result: {
-          retval: [],
-        },
-      };
-    });
+    mockInvoiceViews([]);
 
     const roles = await getWalletRoles('GUSERWITHNOINVOICES');
     expect(roles).toEqual([]);

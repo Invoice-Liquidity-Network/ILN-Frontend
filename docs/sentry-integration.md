@@ -9,6 +9,7 @@ _Addresses Issue #706 — production error tracking for faster incident detectio
 Prior to this integration, ILN-Frontend had **no production error tracking**. Detection of a runtime incident depended entirely on user reports or a manual check of Vercel function logs — a gap that the game-day exercise (Issue #704) confirmed adds 15–45 minutes to detection time for a SEV-1 transaction-signing incident.
 
 Sentry provides:
+
 - Real-time error aggregation with full stack traces (including minified Next.js builds, thanks to source map upload)
 - Custom alerting with per-route severity thresholds
 - A unified detection pipeline alongside CSP violation reports (Issue #24)
@@ -33,15 +34,15 @@ Version 10 is required. Next.js 16 builds with Turbopack, which does not run web
 
 Sentry is initialized through the Next.js instrumentation files, which Turbopack and webpack both load. Nothing depends on webpack injecting a config file.
 
-| File                          | Role                                                                                                      |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `instrumentation-client.ts`   | Initializes the browser SDK before hydration and reports router transitions                               |
-| `instrumentation.ts`          | `register()` loads the config for the current server runtime; `onRequestError` captures request errors     |
-| `sentry.server.config.ts`     | Node.js runtime (API routes, server components)                                                           |
-| `sentry.edge.config.ts`       | Edge runtime                                                                                              |
-| `src/lib/sentry-config.ts`    | Options shared by all runtimes (DSN, sampling, PII scrubbing) and the `initSentry` guard                   |
-| `src/lib/errorTracking.ts`    | `reportError()` sends handled errors to the SDK with browser, OS and wallet tags                          |
-| `app/global-error.tsx`        | Reports errors that crash the root layout                                                                 |
+| File                        | Role                                                                                                   |
+| --------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `instrumentation-client.ts` | Initializes the browser SDK before hydration and reports router transitions                            |
+| `instrumentation.ts`        | `register()` loads the config for the current server runtime; `onRequestError` captures request errors |
+| `sentry.server.config.ts`   | Node.js runtime (API routes, server components)                                                        |
+| `sentry.edge.config.ts`     | Edge runtime                                                                                           |
+| `src/lib/sentry-config.ts`  | Options shared by all runtimes (DSN, sampling, PII scrubbing) and the `initSentry` guard               |
+| `src/lib/errorTracking.ts`  | `reportError()` sends handled errors to the SDK with browser, OS and wallet tags                       |
+| `app/global-error.tsx`      | Reports errors that crash the root layout                                                              |
 
 `initSentry` does nothing when `NEXT_PUBLIC_SENTRY_DSN` is empty or the SDK is already initialized, so local development runs without Sentry unless you set a DSN.
 
@@ -63,11 +64,11 @@ Any error touching the Soroban transaction-signing flow pages immediately rather
 
 ### General Error Budget
 
-| Severity | Condition | Action |
-|---|---|---|
-| P1 | Any new issue type on signing path | Immediate Slack `#sec-incidents` + PagerDuty page |
-| P2 | Error rate > 1% of sessions | Slack `#frontend-alerts` |
-| P3 | New issue type unrelated to signing | Daily digest email to frontend team |
+| Severity | Condition                           | Action                                            |
+| -------- | ----------------------------------- | ------------------------------------------------- |
+| P1       | Any new issue type on signing path  | Immediate Slack `#sec-incidents` + PagerDuty page |
+| P2       | Error rate > 1% of sessions         | Slack `#frontend-alerts`                          |
+| P3       | New issue type unrelated to signing | Daily digest email to frontend team               |
 
 ### CSP Violation Feed Integration
 
@@ -143,16 +144,16 @@ Every privileged action on `/admin` and `/admin/flags` is emitted as a Sentry ev
 
 ### What is logged
 
-| Surface | Event | Trigger point |
-|---|---|---|
-| `/admin` | `protocol.pause_requested` | Admin clicks Pause/Unpause button |
-| `/admin` | `protocol.pause_confirmed` | Admin confirms in the dialog |
-| `/admin` | `protocol.pause_succeeded` / `_failed` | Contract call resolves |
-| `/admin` | `protocol.unpause_*` | Same lifecycle for unpause |
-| `/admin` | `governance.execute_requested` / `_confirmed` / `_succeeded` / `_failed` | Execute ready proposals flow |
-| `/admin` | `token.approve_submitted` / `_succeeded` / `_failed` | Approve token form submission |
-| `/admin` | `token.remove_requested` / `_confirmed` / `_succeeded` / `_failed` | Remove token flow |
-| `/admin/flags` | `flags.viewed` | Admin wallet mounts the flags panel |
+| Surface        | Event                                                                    | Trigger point                       |
+| -------------- | ------------------------------------------------------------------------ | ----------------------------------- |
+| `/admin`       | `protocol.pause_requested`                                               | Admin clicks Pause/Unpause button   |
+| `/admin`       | `protocol.pause_confirmed`                                               | Admin confirms in the dialog        |
+| `/admin`       | `protocol.pause_succeeded` / `_failed`                                   | Contract call resolves              |
+| `/admin`       | `protocol.unpause_*`                                                     | Same lifecycle for unpause          |
+| `/admin`       | `governance.execute_requested` / `_confirmed` / `_succeeded` / `_failed` | Execute ready proposals flow        |
+| `/admin`       | `token.approve_submitted` / `_succeeded` / `_failed`                     | Approve token form submission       |
+| `/admin`       | `token.remove_requested` / `_confirmed` / `_succeeded` / `_failed`       | Remove token flow                   |
+| `/admin/flags` | `flags.viewed`                                                           | Admin wallet mounts the flags panel |
 
 ### Querying in Sentry
 

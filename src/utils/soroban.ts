@@ -16,9 +16,14 @@ import {
   NETWORK_PASSPHRASE,
   TESTNET_EURC_TOKEN_ID,
   TESTNET_USDC_TOKEN_ID,
-  TESTNET_XLM_TOKEN_ID,
 } from '@/constants';
 import { parseAmountToUnits, parseDiscountRateToBps, toUnixTimestamp } from './invoiceSubmission';
+import type { FeeTier } from './feeTiers';
+import {
+  applyTokenEvents,
+  getConfiguredTokenCandidates,
+  type TokenLifecycleEvent,
+} from './tokenCandidates';
 import { parseFundingAllocation, type FundingAllocation } from './funding-allocation';
 import { fetchNativeXlmBalance } from '@/lib/horizonClient';
 import { normalizeReferralCode } from './referrals';
@@ -55,7 +60,7 @@ export interface Invoice {
 }
 
 export interface SubmittedInvoiceResult {
-  invoiceId: bigint;
+  invoiceId: bigint | null;
   txHash: string;
 }
 
@@ -78,6 +83,12 @@ export interface ReputationScore {
   invoices_paid: number;
   invoices_defaulted: number;
   last_activity_ledger?: number;
+}
+
+export interface ReputationEvent {
+  type: 'submitted' | 'paid' | 'defaulted' | 'score_updated';
+  timestamp: number;
+  score?: number;
 }
 
 export interface InsurancePoolInfo {
@@ -103,15 +114,12 @@ const KNOWN_TOKEN_METADATA: Record<string, Omit<TokenMetadata, 'contractId'>> = 
 };
 
 /**
- * Tokens the frontend can propose for the contract allowlist. The contract does
- * not expose a `list_tokens` read; approval is derived per token by querying
- * `get_token_decimals`.
+ * Configured candidate tokens. The contract does not expose a `list_tokens`
+ * read; approval is derived per token by querying `get_token_decimals`.
  */
-const APPROVED_TOKEN_CANDIDATES = [
-  TESTNET_USDC_TOKEN_ID,
-  TESTNET_EURC_TOKEN_ID,
-  TESTNET_XLM_TOKEN_ID,
-];
+function getTokenCandidates(): string[] {
+  return getConfiguredTokenCandidates();
+}
 
 function buildReadTransaction(contractId: string, method: string, params: xdr.ScVal[]) {
   return new TransactionBuilder(new Account(READ_ACCOUNT, '0'), {
@@ -152,10 +160,11 @@ function encodeReferralCodeBytes(code: string): xdr.ScVal {
  * Encodes the contract's `ReferralCode` enum (None | Present(code)). A
  * `#[contracttype]` enum variant is a vec led by the variant name as a symbol.
  */
-function encodeReferralCode(code?: string | null): xdr.ScVal {
+export function encodeReferralCode(code?: string | null): xdr.ScVal {
+  const canonical = code ? normalizeReferralCode(code) : null;
   return xdr.ScVal.scvVec(
-    code
-      ? [xdr.ScVal.scvSymbol('Present'), encodeReferralCodeBytes(code)]
+    canonical
+      ? [xdr.ScVal.scvSymbol('Present'), encodeReferralCodeBytes(canonical)]
       : [xdr.ScVal.scvSymbol('None')]
   );
 }
@@ -168,18 +177,28 @@ function encodeHash32(hash: string, label: string): xdr.ScVal {
   return xdr.ScVal.scvBytes(Buffer.from(hash, 'hex'));
 }
 
+function normalizeInvoiceId(value: unknown): bigint | null {
+  try {
+    if (value === null || value === undefined || value === '') return null;
+    const id = BigInt(value as string | number | bigint);
+    return id > 0n ? id : null;
+  } catch {
+    return null;
+  }
+}
+
 function extractInvoiceIdFromTransaction(result: unknown): bigint | null {
   if (!result || typeof result !== 'object') return null;
 
   const maybe = result as { returnValue?: unknown; resultMetaXdr?: string };
 
   if (maybe.returnValue instanceof xdr.ScVal) {
-    return BigInt(scValToNative(maybe.returnValue));
+    return normalizeInvoiceId(scValToNative(maybe.returnValue));
   }
 
   if (typeof maybe.returnValue === 'string') {
     try {
-      return BigInt(scValToNative(xdr.ScVal.fromXDR(maybe.returnValue, 'base64')));
+      return normalizeInvoiceId(scValToNative(xdr.ScVal.fromXDR(maybe.returnValue, 'base64')));
     } catch {
       return null;
     }
@@ -189,13 +208,26 @@ function extractInvoiceIdFromTransaction(result: unknown): bigint | null {
     try {
       const meta = xdr.TransactionMeta.fromXDR(maybe.resultMetaXdr, 'base64');
       const returnValue = meta.v3()?.sorobanMeta()?.returnValue();
-      if (returnValue) return BigInt(scValToNative(returnValue));
+      if (returnValue) return normalizeInvoiceId(scValToNative(returnValue));
     } catch {
       return null;
     }
   }
 
   return null;
+}
+
+function parseSimulatedInvoiceId(retval: unknown): bigint | null {
+  try {
+    const raw = scValToNative(retval as xdr.ScVal);
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      if ('ok' in raw) return normalizeInvoiceId((raw as Record<string, unknown>).ok);
+      if ('Ok' in raw) return normalizeInvoiceId((raw as Record<string, unknown>).Ok);
+    }
+    return normalizeInvoiceId(raw);
+  } catch {
+    return null;
+  }
 }
 
 async function readTokenContractValue(tokenId: string, method: string): Promise<unknown> {
@@ -258,26 +290,93 @@ export async function getInvoiceCount(): Promise<bigint> {
   throw new Error('Failed to get invoice count');
 }
 
+export class MalformedInvoiceError extends Error {
+  readonly field: string;
+
+  constructor(field: string) {
+    super(`Malformed invoice: invalid or missing ${field}`);
+    this.name = 'MalformedInvoiceError';
+    this.field = field;
+  }
+}
+
+export interface ParseInvoiceOptions {
+  asOfLedger?: number;
+}
+
+function requireBigInt(record: Record<string, unknown>, field: string, ...keys: string[]): bigint {
+  const raw = keys.map((key) => record[key]).find((value) => value !== undefined && value !== null);
+  if (raw === undefined || raw === '') throw new MalformedInvoiceError(field);
+  try {
+    return BigInt(raw as string | number | bigint);
+  } catch {
+    throw new MalformedInvoiceError(field);
+  }
+}
+
+function requireNonEmptyString(
+  record: Record<string, unknown>,
+  field: string,
+  ...keys: string[]
+): string {
+  const raw = keys.map((key) => record[key]).find((value) => value !== undefined && value !== null);
+  if (typeof raw !== 'string' || raw.length === 0) throw new MalformedInvoiceError(field);
+  return raw;
+}
+
+/** Single parser for contract-native invoice shapes. Throws on malformed data. */
+export function parseInvoice(native: unknown, options: ParseInvoiceOptions = {}): Invoice {
+  if (!native || typeof native !== 'object' || Array.isArray(native)) {
+    throw new MalformedInvoiceError('invoice');
+  }
+  const record = native as Record<string, unknown>;
+  const id = requireBigInt(record, 'id', 'id');
+  const freelancer = requireNonEmptyString(record, 'freelancer', 'freelancer', 'submitter');
+  const payer = requireNonEmptyString(record, 'payer', 'payer');
+  const amount = requireBigInt(record, 'amount', 'amount');
+  const due_date = requireBigInt(record, 'due_date', 'due_date');
+  const discountRateRaw = record.discount_rate;
+  const discount_rate = Number(discountRateRaw);
+  if (
+    discountRateRaw === undefined ||
+    discountRateRaw === null ||
+    discountRateRaw === '' ||
+    !Number.isFinite(discount_rate)
+  ) {
+    throw new MalformedInvoiceError('discount_rate');
+  }
+  if (record.status === undefined || record.status === null) {
+    throw new MalformedInvoiceError('status');
+  }
+
+  return {
+    id,
+    ...(options.asOfLedger !== undefined ? { asOfLedger: options.asOfLedger } : {}),
+    freelancer,
+    payer,
+    amount,
+    ...(record.amount_paid !== undefined && record.amount_paid !== null
+      ? { amount_paid: requireBigInt(record, 'amount_paid', 'amount_paid') }
+      : {}),
+    due_date,
+    discount_rate,
+    status: parseStatus(record.status),
+    funder: record.funder ? String(record.funder) : undefined,
+    funded_at: record.funded_at ? requireBigInt(record, 'funded_at', 'funded_at') : undefined,
+    token: record.token ? String(record.token) : undefined,
+    ...(Array.isArray(record.whitelist) ? { whitelist: record.whitelist.map(String) } : {}),
+  };
+}
+
 export async function getInvoice(id: bigint): Promise<Invoice> {
   const params: xdr.ScVal[] = [nativeToScVal(id, { type: 'u64' })];
   const callResult = await server.simulateTransaction(
     buildReadTransaction(CONTRACT_ID, 'get_invoice', params)
   );
-  if (rpc.Api.isSimulationSuccess(callResult)) {
-    const native = scValToNative(callResult.result!.retval);
-    return {
-      id: native.id,
+  if (rpc.Api.isSimulationSuccess(callResult) && callResult.result?.retval) {
+    return parseInvoice(scValToNative(callResult.result.retval), {
       asOfLedger: callResult.latestLedger,
-      freelancer: native.freelancer,
-      payer: native.payer,
-      amount: native.amount,
-      due_date: native.due_date,
-      discount_rate: native.discount_rate,
-      status: parseStatus(native.status),
-      funder: native.funder,
-      funded_at: native.funded_at,
-      token: native.token,
-    };
+    });
   }
   throw new Error(`Failed to get invoice ${id}`);
 }
@@ -313,22 +412,6 @@ export async function getAllInvoices(): Promise<Invoice[]> {
   return invoices;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function parseInvoiceFromNative(native: any): Invoice {
-  return {
-    id: BigInt(native.id ?? 0),
-    freelancer: String(native.freelancer ?? native.submitter ?? ''),
-    payer: String(native.payer ?? ''),
-    amount: BigInt(native.amount ?? 0),
-    due_date: BigInt(native.due_date ?? 0),
-    discount_rate: Number(native.discount_rate ?? 0),
-    status: parseStatus(native.status),
-    funder: native.funder ? String(native.funder) : undefined,
-    funded_at: native.funded_at ? BigInt(native.funded_at) : undefined,
-    token: native.token ? String(native.token) : undefined,
-  };
-}
-
 export async function listInvoicesBySubmitter(
   submitterAddress: string,
   page = 0,
@@ -353,7 +436,7 @@ export async function listInvoicesBySubmitter(
     if (rpc.Api.isSimulationSuccess(callResult) && callResult.result?.retval) {
       const native = scValToNative(callResult.result.retval);
       if (Array.isArray(native)) {
-        return native.map(parseInvoiceFromNative);
+        return native.map((entry) => parseInvoice(entry));
       }
     }
     return [];
@@ -397,7 +480,7 @@ export async function listInvoicesByLp(
     if (rpc.Api.isSimulationSuccess(callResult) && callResult.result?.retval) {
       const native = scValToNative(callResult.result.retval);
       if (Array.isArray(native)) {
-        return native.map(parseInvoiceFromNative);
+        return native.map((entry) => parseInvoice(entry));
       }
     }
     return [];
@@ -420,6 +503,12 @@ export async function getWalletRoles(address: string): Promise<WalletRole[]> {
     if (submitterInvoices.length > 0) roles.add('freelancer');
     if (payerInvoices.length > 0) roles.add('payer');
     if (lpInvoices.length > 0) roles.add('lp');
+
+    for (const invoice of [...submitterInvoices, ...payerInvoices, ...lpInvoices]) {
+      if (invoice.freelancer?.toLowerCase() === normalized) roles.add('freelancer');
+      if (invoice.payer?.toLowerCase() === normalized) roles.add('payer');
+      if (invoice.funder?.toLowerCase() === normalized) roles.add('lp');
+    }
 
     if (roles.size > 0) {
       return Array.from(roles);
@@ -460,12 +549,46 @@ export async function getNativeXlmBalance(address: string): Promise<bigint> {
   return fetchNativeXlmBalance(address);
 }
 
+async function fetchIndexedTokenEvents(): Promise<TokenLifecycleEvent[]> {
+  try {
+    const res = await fetch('/api/indexer/tokens/events', { cache: 'no-store' });
+    if (!res.ok) return [];
+    const payload = (await res.json()) as unknown;
+    const envelopeData =
+      payload && typeof payload === 'object' && 'data' in payload
+        ? (payload as Record<string, unknown>).data
+        : payload;
+    const raw = Array.isArray(envelopeData)
+      ? envelopeData
+      : ((envelopeData as Record<string, unknown>)?.events ?? []);
+    if (!Array.isArray(raw)) return [];
+    const events: TokenLifecycleEvent[] = [];
+    for (const entry of raw) {
+      if (!entry || typeof entry !== 'object') continue;
+      const record = entry as Record<string, unknown>;
+      const data = (record.data ?? {}) as Record<string, unknown>;
+      const type = String(record.type ?? record.event ?? '');
+      const token = String(record.token ?? record.token_id ?? data.token ?? '');
+      if ((type === 'TokenAdded' || type === 'TokenRemoved') && token) {
+        events.push({ type, token });
+      }
+    }
+    return events;
+  } catch {
+    return [];
+  }
+}
+
 export async function getApprovedTokenIds(): Promise<string[]> {
-  // The contract does not expose a `list_tokens` read. A token is considered
-  // approved when `get_token_decimals(Address)` returns a value (the contract
-  // stores decimals for every token added via `add_token`).
+  // Candidates come from network-scoped config plus indexed governance
+  // TokenAdded/TokenRemoved events. A token is approved when
+  // `get_token_decimals(Address)` returns a finite value.
+  const events = await fetchIndexedTokenEvents();
+  const candidates = applyTokenEvents(getTokenCandidates(), events);
+  if (candidates.length === 0) return [];
+
   const tokenDecimalsReads = await Promise.allSettled(
-    APPROVED_TOKEN_CANDIDATES.map(async (tokenId) => {
+    candidates.map(async (tokenId) => {
       const params: xdr.ScVal[] = [Address.fromString(tokenId).toScVal()];
       const callResult = await server.simulateTransaction(
         buildReadTransaction(CONTRACT_ID, 'get_token_decimals', params)
@@ -481,12 +604,43 @@ export async function getApprovedTokenIds(): Promise<string[]> {
     throw new Error('Failed to fetch approved tokens.');
   }
 
-  return APPROVED_TOKEN_CANDIDATES.filter(
+  return candidates.filter(
     (_, index) =>
       tokenDecimalsReads[index].status === 'fulfilled' &&
       tokenDecimalsReads[index].value != null &&
       Number.isFinite(Number(tokenDecimalsReads[index].value))
   );
+}
+
+export async function getFeeTiers(): Promise<FeeTier[]> {
+  const callResult = await server.simulateTransaction(
+    buildReadTransaction(CONTRACT_ID, 'get_fee_tiers', [])
+  );
+  if (!rpc.Api.isSimulationSuccess(callResult) || !callResult.result?.retval) {
+    throw new Error('Failed to fetch fee tiers.');
+  }
+  const native = scValToNative(callResult.result.retval);
+  if (!Array.isArray(native)) throw new Error('Invalid fee tier response.');
+  return native.map((entry) => {
+    const pair = entry as [unknown, unknown];
+    const minAmount = BigInt(pair[0] as string | number | bigint);
+    const feeBps = Number(pair[1]);
+    if (!Number.isFinite(feeBps)) throw new Error('Invalid fee tier response.');
+    return { minAmount, feeBps };
+  });
+}
+
+export async function getMinPayerReputation(): Promise<number | null> {
+  try {
+    const callResult = await server.simulateTransaction(
+      buildReadTransaction(CONTRACT_ID, 'min_payer_reputation', [])
+    );
+    if (!rpc.Api.isSimulationSuccess(callResult) || !callResult.result?.retval) return null;
+    const value = Number(scValToNative(callResult.result.retval));
+    return Number.isFinite(value) ? value : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function getTokenMetadata(tokenId: string): Promise<TokenMetadata> {
@@ -685,6 +839,28 @@ export async function getReputation(address: string): Promise<ReputationScore | 
     };
   } catch {
     return null;
+  }
+}
+
+export async function getReputationEvents(address: string): Promise<ReputationEvent[]> {
+  try {
+    const params: xdr.ScVal[] = [Address.fromString(address).toScVal()];
+    const callResult = await server.simulateTransaction(
+      buildReadTransaction(CONTRACT_ID, 'get_reputation_events', params)
+    );
+    if (!rpc.Api.isSimulationSuccess(callResult) || !callResult.result?.retval) return [];
+    const native = scValToNative(callResult.result.retval);
+    if (!Array.isArray(native)) return [];
+
+    return native
+      .map((event) => ({
+        type: String(event.type ?? event.event ?? 'score_updated') as ReputationEvent['type'],
+        timestamp: Number(event.timestamp ?? event.ledger_time ?? 0),
+        score: event.score === undefined ? undefined : Number(event.score),
+      }))
+      .filter((event) => Number.isFinite(event.timestamp) && event.timestamp > 0);
+  } catch {
+    return [];
   }
 }
 
@@ -1172,82 +1348,6 @@ export async function claimDefault(funder: string, invoice_id: bigint) {
   return rpc.assembleTransaction(tx, sim).build();
 }
 
-// ─── Write: submit invoice (returns tx for external signing) ──────────────────
-// Used by the freelancer dashboard (sign via WalletContext.signTx).
-
-export interface SubmitInvoiceArgs {
-  freelancer: string;
-  payer: string;
-  /** Amount in token base units (1 USDC = 1_000_000) */
-  amount: bigint;
-  /** Unix timestamp (seconds) */
-  dueDate: number;
-  /** Basis-points × 100 — e.g. 500 = 5.00% */
-  discountRate: number;
-  /** Token contract address (defaults to the configured USDC token). */
-  token?: string;
-  /** Referral code, when the invoice is submitted through a referral campaign. */
-  referralCode?: string;
-}
-
-export async function submitInvoice(
-  args: SubmitInvoiceArgs
-): Promise<{ tx: Transaction; invoiceId: bigint }> {
-  const params: xdr.ScVal[] = [
-    Address.fromString(args.freelancer).toScVal(),
-    Address.fromString(args.payer).toScVal(),
-    nativeToScVal(args.amount, { type: 'i128' }),
-    nativeToScVal(BigInt(args.dueDate), { type: 'u64' }),
-    nativeToScVal(args.discountRate, { type: 'u32' }),
-    Address.fromString(args.token ?? TESTNET_USDC_TOKEN_ID).toScVal(),
-    encodeReferralCode(args.referralCode),
-  ];
-
-  const account = await server.getAccount(args.freelancer);
-  const tx = new TransactionBuilder(account, {
-    fee: await getInclusionFee(),
-    networkPassphrase: NETWORK_PASSPHRASE,
-  })
-    .addOperation(
-      Operation.invokeHostFunction({
-        func: xdr.HostFunction.hostFunctionTypeInvokeContract(
-          new xdr.InvokeContractArgs({
-            contractAddress: Address.fromString(CONTRACT_ID).toScAddress(),
-            functionName: 'submit_invoice',
-            args: params,
-          })
-        ),
-        auth: [],
-      })
-    )
-    .setTimeout(60 * 5)
-    .build();
-
-  const sim = await server.simulateTransaction(tx);
-  if (!rpc.Api.isSimulationSuccess(sim)) {
-    throw new Error(`Simulation failed: ${'error' in sim ? sim.error : 'unknown error'}`);
-  }
-
-  // Extract the predicted invoice ID from simulation retval
-  let invoiceId = BigInt(0);
-  try {
-    const raw = scValToNative(sim.result!.retval);
-    // Contract returns Result<u64, Error> — unwrap Ok variant
-    if (raw && typeof raw === 'object' && 'ok' in raw) {
-      invoiceId = BigInt((raw as Record<string, unknown>).ok as string | number | bigint);
-    } else if (raw && typeof raw === 'object' && 'Ok' in raw) {
-      invoiceId = BigInt((raw as Record<string, unknown>).Ok as string | number | bigint);
-    } else {
-      invoiceId = BigInt(raw as string | number | bigint);
-    }
-  } catch {
-    // If we can't parse it, proceed without the ID — it'll be shown after poll
-  }
-
-  const finalTx = rpc.assembleTransaction(tx, sim).build();
-  return { tx: finalTx, invoiceId };
-}
-
 export interface UpdateInvoiceArgs {
   freelancer: string;
   invoiceId: bigint;
@@ -1381,7 +1481,10 @@ async function buildPermissionlessInvoiceCall(
 }
 
 /** Builds `expire_invoice` for a past-due, unfunded (Pending) invoice. */
-export async function expireInvoice(caller: string, invoiceId: bigint): Promise<{ tx: Transaction }> {
+export async function expireInvoice(
+  caller: string,
+  invoiceId: bigint
+): Promise<{ tx: Transaction }> {
   return buildPermissionlessInvoiceCall(caller, 'expire_invoice', invoiceId);
 }
 
@@ -1487,7 +1590,7 @@ export async function submitInvoiceTransaction({
     throw new Error(`Simulation failed: ${message}`);
   }
 
-  const simulatedInvoiceId = BigInt(scValToNative(simulated.result.retval));
+  const simulatedInvoiceId = parseSimulatedInvoiceId(simulated.result.retval);
   const prepared = rpc.assembleTransaction(tx, simulated).build();
   const signedXdr = await signTx(prepared.toXDR());
   const signedTx = TransactionBuilder.fromXDR(signedXdr, NETWORK_PASSPHRASE) as Transaction;
@@ -1522,7 +1625,7 @@ export async function submitInvoiceTransaction({
   removePendingTransaction(sent.hash);
 
   return {
-    invoiceId: extractInvoiceIdFromTransaction(finalResult) ?? simulatedInvoiceId,
+    invoiceId: extractInvoiceIdFromTransaction(finalResult) ?? simulatedInvoiceId ?? null,
     txHash: sent.hash,
   };
 }

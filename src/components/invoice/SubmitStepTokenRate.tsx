@@ -12,9 +12,24 @@ interface SubmitStepTokenRateProps {
   displayErrors: Record<string, string | undefined>;
   handleBlur: (field: keyof InvoiceFormValues) => void;
   effectiveTokenId: string;
-  tokens: Array<{ contractId: string; symbol: string; name: string; decimals: number; iconLabel: string }>;
-  tokenMap: Map<string, { contractId: string; symbol: string; name: string; decimals: number; iconLabel: string }>;
-  defaultToken: { contractId: string; symbol: string; name: string; decimals: number; iconLabel: string } | null;
+  tokens: Array<{
+    contractId: string;
+    symbol: string;
+    name: string;
+    decimals: number;
+    iconLabel: string;
+  }>;
+  tokenMap: Map<
+    string,
+    { contractId: string; symbol: string; name: string; decimals: number; iconLabel: string }
+  >;
+  defaultToken: {
+    contractId: string;
+    symbol: string;
+    name: string;
+    decimals: number;
+    iconLabel: string;
+  } | null;
   tokensLoading: boolean;
   tokensError: string | null;
   txLoading: boolean;
@@ -69,9 +84,9 @@ export default function SubmitStepTokenRate({
         label="Discount rate (%)"
         tooltip={
           <>
-            How much of the invoice value you give up in exchange for instant payment. 300
-            basis points = 3%. A lower rate attracts more LPs; a higher rate means you
-            receive less upfront.
+            How much of the invoice value you give up in exchange for instant payment. 300 basis
+            points = 3%. A lower rate attracts more LPs; a higher rate means you receive less
+            upfront.
             <div className="mt-2 font-bold text-primary">Typical value: 100-500 bps</div>
           </>
         }
@@ -83,9 +98,7 @@ export default function SubmitStepTokenRate({
           <input
             value={form.discountRate}
             onBlur={() => handleBlur('discountRate')}
-            aria-describedby={
-              displayErrors.discountRate ? 'discount-rate-error' : undefined
-            }
+            aria-describedby={displayErrors.discountRate ? 'discount-rate-error' : undefined}
             aria-invalid={Boolean(displayErrors.discountRate)}
             onChange={(event) => setField('discountRate', event.target.value)}
             className="w-full rounded-2xl bg-surface-container-low px-4 py-3.5 text-sm border border-outline-variant/15 focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none"
@@ -99,8 +112,7 @@ export default function SubmitStepTokenRate({
         {form.amount && selectedToken && (
           <p className="mt-3 text-xs font-medium text-primary bg-primary/5 p-3 rounded-xl border border-primary/10">
             LP preview: yield is{' '}
-            <span className="font-bold">{preview.discountRatePercent.toFixed(2)}%</span>,
-            earning{' '}
+            <span className="font-bold">{preview.discountRatePercent.toFixed(2)}%</span>, earning{' '}
             <span className="font-bold">
               {preview.yieldFormatted} {selectedToken.symbol}
             </span>

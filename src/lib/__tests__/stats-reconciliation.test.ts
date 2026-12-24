@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  reconcileProtocolTotals,
-  type ProtocolTotalsSnapshot,
-} from '@/lib/stats-reconciliation';
+import { reconcileProtocolTotals, type ProtocolTotalsSnapshot } from '@/lib/stats-reconciliation';
 
 const baseReference: ProtocolTotalsSnapshot = {
   ledger: 550_000,

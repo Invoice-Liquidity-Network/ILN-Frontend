@@ -24,14 +24,34 @@ describe('validateNetworkConfig', () => {
     expect(() => validateNetworkConfig(config)).toThrow(/NEXT_PUBLIC_RPC_URL/);
   });
   it('rejects the known testnet invoice contract on mainnet', () => {
-    expect(() => validateNetworkConfig({ ...completeMainnet, NEXT_PUBLIC_CONTRACT_ID: 'CD3TE3IAHM737P236XZL2OYU275ZKD6MN7YH7PYYAXYIGEH55OPEWYJC' })).toThrow(/testnet default/);
+    expect(() =>
+      validateNetworkConfig({
+        ...completeMainnet,
+        NEXT_PUBLIC_CONTRACT_ID: 'CD3TE3IAHM737P236XZL2OYU275ZKD6MN7YH7PYYAXYIGEH55OPEWYJC',
+      })
+    ).toThrow(/testnet default/);
   });
   it('rejects shared contract IDs and the placeholder admin', () => {
-    expect(() => validateNetworkConfig({ ...completeMainnet, NEXT_PUBLIC_ILN_TOKEN_CONTRACT_ID: 'C-INVOICE' })).toThrow(/distinct/);
-    expect(() => validateNetworkConfig({ ...completeMainnet, NEXT_PUBLIC_GOVERNANCE_ADMIN_ADDRESS: 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF' })).toThrow(/placeholder/);
+    expect(() =>
+      validateNetworkConfig({ ...completeMainnet, NEXT_PUBLIC_ILN_TOKEN_CONTRACT_ID: 'C-INVOICE' })
+    ).toThrow(/distinct/);
+    expect(() =>
+      validateNetworkConfig({
+        ...completeMainnet,
+        NEXT_PUBLIC_GOVERNANCE_ADMIN_ADDRESS:
+          'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF',
+      })
+    ).toThrow(/placeholder/);
   });
   it('rejects insecure endpoints and production API mocking', () => {
-    expect(() => validateNetworkConfig({ ...completeMainnet, NEXT_PUBLIC_INDEXER_WS_URL: 'ws://indexer.example.com/ws' })).toThrow(/wss/);
-    expect(() => validateNetworkConfig({ NEXT_PUBLIC_API_MOCKING: 'enabled' }, true)).toThrow(/API_MOCKING/);
+    expect(() =>
+      validateNetworkConfig({
+        ...completeMainnet,
+        NEXT_PUBLIC_INDEXER_WS_URL: 'ws://indexer.example.com/ws',
+      })
+    ).toThrow(/wss/);
+    expect(() => validateNetworkConfig({ NEXT_PUBLIC_API_MOCKING: 'enabled' }, true)).toThrow(
+      /API_MOCKING/
+    );
   });
 });

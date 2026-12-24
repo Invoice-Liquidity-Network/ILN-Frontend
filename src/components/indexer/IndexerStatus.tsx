@@ -76,7 +76,6 @@ export function IndexerFreshnessBadge({ freshness }: { freshness: IndexerFreshne
   );
 }
 
-
 /**
  * Shows which Soroban RPC endpoint currently serves reads, plus how many
  * endpoints are configured and whether any circuit is open (#1485).
@@ -101,8 +100,7 @@ export function RpcEndpointStatusWidget() {
         dns
       </span>
       <span>
-        Active RPC endpoint:{' '}
-        <span translate="no">{active?.endpoint ?? 'not configured'}</span>
+        Active RPC endpoint: <span translate="no">{active?.endpoint ?? 'not configured'}</span>
       </span>
       {statuses.length > 1 && (
         <span>
