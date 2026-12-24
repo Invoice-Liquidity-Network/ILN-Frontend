@@ -17,7 +17,30 @@ import {
   TESTNET_EURC_TOKEN_ID,
   TESTNET_USDC_TOKEN_ID,
 } from '@/constants';
-import { parseAmountToUnits, parseDiscountRateToBps, toUnixTimestamp } from './invoiceSubmission';
+import {
+  isValidStellarAccount,
+  parseAmountToUnits,
+  parseDiscountRateToBps,
+  toUnixTimestamp,
+} from './invoiceSubmission';
+import {
+  chunkBatchItems,
+  CONTRACT_BATCH_LIMIT,
+  encodeBatchInvoiceParam,
+  extractBatchInvoiceIdsFromTransaction,
+  formatBatchRowLocation,
+  parseBatchInvoiceIdsFromScVal,
+  type BatchInvoiceInput,
+  type BatchInvoiceSubmissionResult,
+  type PreparedBatchInvoiceParam,
+} from './batchInvoices';
+
+export {
+  CONTRACT_BATCH_LIMIT,
+  type BatchInvoiceInput,
+  type BatchInvoiceSubmissionResult,
+  type PreparedBatchInvoiceParam,
+};
 import type { FeeTier } from './feeTiers';
 import {
   applyTokenEvents,
@@ -1632,83 +1655,243 @@ export async function submitInvoiceTransaction({
 
 // ─── Write: batch invoice submission ──────────────────────────────────────────
 
+export function buildSubmitInvoicesBatchTransaction({
+  sourceAccount,
+  invoices,
+  fee,
+  contractId = CONTRACT_ID,
+  networkPassphrase = NETWORK_PASSPHRASE,
+}: {
+  sourceAccount: Account;
+  invoices: PreparedBatchInvoiceParam[];
+  fee: string;
+  contractId?: string;
+  networkPassphrase?: string;
+}): Transaction {
+  const encoded = invoices.map((item) => encodeBatchInvoiceParam(item, encodeReferralCode));
+  return new TransactionBuilder(sourceAccount, {
+    fee,
+    networkPassphrase,
+  })
+    .addOperation(
+      Operation.invokeContractFunction({
+        contract: contractId,
+        function: 'submit_invoices_batch',
+        args: [xdr.ScVal.scvVec(encoded)],
+      })
+    )
+    .setTimeout(60)
+    .build();
+}
+
+async function resolveBatchTokenDecimals(
+  tokenId: string,
+  explicitDecimals: number | undefined,
+  cache: Map<string, number>
+): Promise<number> {
+  if (
+    typeof explicitDecimals === 'number' &&
+    Number.isInteger(explicitDecimals) &&
+    explicitDecimals >= 0
+  ) {
+    return explicitDecimals;
+  }
+  const cached = cache.get(tokenId);
+  if (cached !== undefined) return cached;
+
+  try {
+    const params: xdr.ScVal[] = [Address.fromString(tokenId).toScVal()];
+    const sim = await server.simulateTransaction(
+      buildReadTransaction(CONTRACT_ID, 'get_token_decimals', params)
+    );
+    if (rpc.Api.isSimulationSuccess(sim) && sim.result?.retval) {
+      const val = Number(scValToNative(sim.result.retval));
+      if (Number.isInteger(val) && val >= 0) {
+        cache.set(tokenId, val);
+        return val;
+      }
+    }
+  } catch {
+    // Fall back to token metadata or token contract decimals() below.
+  }
+
+  const known = KNOWN_TOKEN_METADATA[tokenId]?.decimals;
+  if (typeof known === 'number') {
+    cache.set(tokenId, known);
+    return known;
+  }
+
+  const onToken = Number(await readTokenContractValue(tokenId, 'decimals'));
+  if (!Number.isInteger(onToken) || onToken < 0) {
+    throw new Error(`Unable to resolve decimals for token ${tokenId}`);
+  }
+  cache.set(tokenId, onToken);
+  return onToken;
+}
+
 export async function submitInvoicesBatch(
   freelancer: string,
-  invoices: Array<{
-    payer: string;
-    amount: string;
-    dueDate: string;
-    discountRate: string;
-    tokenId: string;
-  }>,
+  invoices: BatchInvoiceInput[],
   signTx: (txXdr: string) => Promise<string>
-): Promise<Array<{ id: string; success: boolean; error?: string }>> {
-  const results: Array<{ id: string; success: boolean; error?: string }> = [];
+): Promise<BatchInvoiceSubmissionResult[]> {
+  if (invoices.length === 0) return [];
 
-  // Process invoices in parallel batches of 5 to avoid overwhelming the network
-  const batchSize = 5;
-  for (let i = 0; i < invoices.length; i += batchSize) {
-    const batch = invoices.slice(i, i + batchSize);
+  const results: Array<BatchInvoiceSubmissionResult | undefined> = new Array(invoices.length);
+  const decimalsCache = new Map<string, number>();
+  const validItems: Array<{
+    index: number;
+    id: string;
+    csvLineNumber?: number;
+    location: string;
+    param: PreparedBatchInvoiceParam;
+  }> = [];
+  for (let index = 0; index < invoices.length; index++) {
+    const invoice = invoices[index];
+    const id = invoice.id ?? `invoice-${index + 1}`;
+    const location = formatBatchRowLocation(invoice, index);
 
-    const batchPromises = batch.map(async (invoice, batchIndex) => {
-      const invoiceIndex = i + batchIndex;
-      try {
-        // Parse and validate invoice data
-        const amount = parseAmountToUnits(invoice.amount, 7);
-        const dueDate = toUnixTimestamp(invoice.dueDate);
-        const discountRate = parseDiscountRateToBps(invoice.discountRate);
+    try {
+      if (!invoice.payer?.trim() || !isValidStellarAccount(invoice.payer)) {
+        throw new Error('Enter a valid payer Stellar address');
+      }
+      if (!invoice.tokenId?.trim()) {
+        throw new Error('Select an approved token');
+      }
+      const decimals = await resolveBatchTokenDecimals(
+        invoice.tokenId.trim(),
+        invoice.decimals,
+        decimalsCache
+      );
+      const amount = parseAmountToUnits(invoice.amount, decimals);
+      if (amount === null) {
+        throw new Error(`Invalid amount "${invoice.amount}" for ${decimals}-decimal token`);
+      }
+      if (amount <= 0n) {
+        throw new Error('Invoice amount must be greater than zero');
+      }
+      const dueDate = toUnixTimestamp(invoice.dueDate);
+      if (!dueDate) {
+        throw new Error(`Invalid due date "${invoice.dueDate}"`);
+      }
+      const discountRate = parseDiscountRateToBps(invoice.discountRate);
+      if (!discountRate) {
+        throw new Error(`Invalid discount rate "${invoice.discountRate}"`);
+      }
 
-        if (!amount || !dueDate || !discountRate) {
-          throw new Error('Invalid invoice data');
-        }
-
-        // Submit individual invoice
-        const result = await submitInvoiceTransaction({
+      validItems.push({
+        index,
+        id,
+        csvLineNumber: invoice.csvLineNumber,
+        location,
+        param: {
           freelancer,
-          payer: invoice.payer,
+          payer: invoice.payer.trim(),
           amount,
           dueDate,
           discountRate,
-          signTx,
-          token: invoice.tokenId,
-        });
+          token: invoice.tokenId.trim(),
+          referralCode: invoice.referralCode,
+        },
+      });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'Invalid invoice data';
+      results[index] = {
+        id,
+        csvLineNumber: invoice.csvLineNumber,
+        success: false,
+        error: `${location}: ${reason}`,
+      };
+    }
+  }
+  const chunks = chunkBatchItems(validItems, CONTRACT_BATCH_LIMIT);
+  for (const chunk of chunks) {
+    let trackedHash: string | null = null;
+    let shouldClearTrackedOnCatch = false;
+    try {
+      const sourceAccount = await server.getAccount(freelancer);
+      const fee = await getInclusionFee();
+      const tx = buildSubmitInvoicesBatchTransaction({
+        sourceAccount,
+        invoices: chunk.map((entry) => entry.param),
+        fee,
+      });
 
-        return {
-          id: `invoice-${invoiceIndex + 1}`,
+      const simulated = await server.simulateTransaction(tx);
+      if (!rpc.Api.isSimulationSuccess(simulated) || !simulated.result?.retval) {
+        const simMsg =
+          'error' in simulated ? simulated.error : 'Unable to simulate batch invoice submission.';
+        throw new Error(`Simulation failed: ${simMsg}`);
+      }
+
+      const simulatedIds = parseBatchInvoiceIdsFromScVal(simulated.result.retval);
+      const prepared = rpc.assembleTransaction(tx, simulated).build();
+      const signedXdr = await signTx(prepared.toXDR());
+      const signedTx = TransactionBuilder.fromXDR(signedXdr, NETWORK_PASSPHRASE) as Transaction;
+      const localHash = signedTx.hash().toString('hex');
+      recordPendingTransaction({ hash: localHash, label: 'submit_invoices_batch' });
+      trackedHash = localHash;
+      shouldClearTrackedOnCatch = true;
+
+      const sent = await server.sendTransaction(signedTx);
+      if (!sent.hash || !sent.status) {
+        throw new Error('RPC server returned an invalid response for batch invoice submission.');
+      }
+      if (!ACCEPTED_SEND_STATUSES.has(sent.status)) {
+        throw new Error(`Transaction submission failed with status ${sent.status}.`);
+      }
+
+      if (sent.hash !== localHash) {
+        removePendingTransaction(localHash);
+        recordPendingTransaction({ hash: sent.hash, label: 'submit_invoices_batch' });
+        trackedHash = sent.hash;
+      }
+
+      shouldClearTrackedOnCatch = false;
+      const finalResult = await server.pollTransaction(sent.hash, { attempts: POLL_ATTEMPTS });
+      if (finalResult.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
+        if (finalResult.status === rpc.Api.GetTransactionStatus.FAILED) {
+          removePendingTransaction(sent.hash);
+          throw new Error(`Transaction failed with status ${String(finalResult.status)}.`);
+        }
+        throw new TransactionTimeoutError(sent.hash);
+      }
+      removePendingTransaction(sent.hash);
+
+      const finalIds = extractBatchInvoiceIdsFromTransaction(finalResult) ?? simulatedIds;
+      chunk.forEach((entry, idxInChunk) => {
+        results[entry.index] = {
+          id: entry.id,
+          csvLineNumber: entry.csvLineNumber,
           success: true,
-          invoiceId: result.invoiceId,
-          txHash: result.txHash,
+          invoiceId: finalIds?.[idxInChunk] ?? null,
+          txHash: sent.hash,
         };
-      } catch (error) {
-        return {
-          id: `invoice-${invoiceIndex + 1}`,
+      });
+    } catch (error) {
+      if (shouldClearTrackedOnCatch && trackedHash) {
+        removePendingTransaction(trackedHash);
+      }
+      const reason = error instanceof Error ? error.message : 'Batch submission failed';
+      for (const entry of chunk) {
+        results[entry.index] = {
+          id: entry.id,
+          csvLineNumber: entry.csvLineNumber,
           success: false,
-          error: error instanceof Error ? error.message : 'Unknown error',
+          error: `${entry.location}: ${reason}`,
         };
       }
-    });
-
-    const batchResults = await Promise.allSettled(batchPromises);
-
-    batchResults.forEach((result) => {
-      if (result.status === 'fulfilled') {
-        results.push(result.value);
-      } else {
-        results.push({
-          id: `invoice-${results.length + 1}`,
-          success: false,
-          error: result.reason?.message || 'Batch processing failed',
-        });
-      }
-    });
-
-    // Add a small delay between batches to be respectful to the network
-    if (i + batchSize < invoices.length) {
-      await new Promise((resolve) => setTimeout(resolve, 1000));
     }
   }
 
-  return results;
+  return results.map(
+    (entry, idx) =>
+      entry ?? {
+        id: invoices[idx].id ?? `invoice-${idx + 1}`,
+        csvLineNumber: invoices[idx].csvLineNumber,
+        success: false,
+        error: `${formatBatchRowLocation(invoices[idx], idx)}: Invoice was not submitted`,
+      }
+  );
 }
 
 // ─── Write: token approve ─────────────────────────────────────────────────────
