@@ -31,6 +31,7 @@ import { recordPendingTransaction, removePendingTransaction } from '@/lib/pendin
 import { getRpcClient, RpcTimeoutError } from './rpc-client';
 import { formatContractError } from './contractErrorFormatter';
 import { getInclusionFee } from './fees';
+import { parsePendingRefundBreakdown, type PendingPayoutBreakdownItem } from '@/lib/pendingPayouts';
 
 // ─── RPC & constants ──────────────────────────────────────────────────────────
 
@@ -2087,4 +2088,67 @@ export async function adminRemoveToken(
     throw new Error(`Simulation failed: ${sim.error}`);
   }
   return rpc.assembleTransaction(tx, sim).build();
+}
+
+export async function getPendingPayout(recipient: string, tokenId: string): Promise<bigint> {
+  try {
+    const params: xdr.ScVal[] = [
+      Address.fromString(recipient).toScVal(),
+      Address.fromString(tokenId).toScVal(),
+    ];
+    const callResult = await server.simulateTransaction(
+      buildReadTransaction(CONTRACT_ID, 'get_pending_payout', params)
+    );
+    if (!rpc.Api.isSimulationSuccess(callResult) || !callResult.result?.retval) return 0n;
+    const amount = BigInt(scValToNative(callResult.result.retval));
+    return amount > 0n ? amount : 0n;
+  } catch {
+    return 0n;
+  }
+}
+
+export async function getPendingRefundBreakdown(
+  recipient: string,
+  tokenId: string
+): Promise<PendingPayoutBreakdownItem[]> {
+  try {
+    const params: xdr.ScVal[] = [
+      Address.fromString(recipient).toScVal(),
+      Address.fromString(tokenId).toScVal(),
+    ];
+    const callResult = await server.simulateTransaction(
+      buildReadTransaction(CONTRACT_ID, 'get_pending_refund_breakdown', params)
+    );
+    if (!rpc.Api.isSimulationSuccess(callResult) || !callResult.result?.retval) return [];
+    return parsePendingRefundBreakdown(scValToNative(callResult.result.retval));
+  } catch {
+    return [];
+  }
+}
+
+export async function claimPendingPayout(
+  recipient: string,
+  tokenId: string
+): Promise<{ tx: Transaction }> {
+  const account = await server.getAccount(recipient);
+  const contract = new Contract(CONTRACT_ID);
+  const tx = new TransactionBuilder(account, {
+    fee: await getInclusionFee(),
+    networkPassphrase: NETWORK_PASSPHRASE,
+  })
+    .addOperation(
+      contract.call(
+        'claim_pending_payout',
+        Address.fromString(recipient).toScVal(),
+        Address.fromString(tokenId).toScVal()
+      )
+    )
+    .setTimeout(60 * 5)
+    .build();
+
+  const sim = await server.simulateTransaction(tx);
+  if (!rpc.Api.isSimulationSuccess(sim)) {
+    throw new Error(`Simulation failed: ${'error' in sim ? sim.error : 'unknown error'}`);
+  }
+  return { tx: rpc.assembleTransaction(tx, sim).build() };
 }

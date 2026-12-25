@@ -7,6 +7,7 @@ export type ExpectedTransactionAction =
   | 'cancel_invoice'
   | 'cast_vote'
   | 'claim_default'
+  | 'claim_pending_payout'
   | 'create_proposal'
   | 'execute_proposal'
   | 'dispute_invoice'
@@ -68,6 +69,16 @@ const EXPECTED_TRANSACTION_SHAPES: Record<ExpectedTransactionAction, Transaction
       [
         { name: 'Funder', kind: 'account' },
         { name: 'Invoice ID', kind: 'invoiceId' },
+      ],
+    ],
+  },
+  claim_pending_payout: {
+    functionName: 'claim_pending_payout',
+    argumentTypeVariants: [['address', 'address']],
+    argumentSchemas: [
+      [
+        { name: 'Recipient', kind: 'account' },
+        { name: 'Token', kind: 'account' },
       ],
     ],
   },

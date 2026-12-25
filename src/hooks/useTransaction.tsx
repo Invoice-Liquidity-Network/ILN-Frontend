@@ -29,7 +29,7 @@ import type { ExpectedTransactionAction } from '@/utils/transactionPattern';
 import type { TokenConfig } from '@/utils/formatTokenAmount';
 import { NETWORK_NAME } from '@/constants';
 import { normalizeWalletNetwork } from '@/utils/network';
-import { governanceKeys, invoiceKeys, walletKeys } from './queries/keys';
+import { governanceKeys, invoiceKeys, payoutKeys, walletKeys } from './queries/keys';
 
 type SignTxFn = (
   txXdr: string,
@@ -124,6 +124,7 @@ const DEFAULT_INVALIDATION_KEYS: Record<ExpectedTransactionAction, readonly Quer
   cancel_invoice: [invoiceKeys.all],
   cast_vote: [governanceKeys.all],
   claim_default: [invoiceKeys.all, walletKeys.all],
+  claim_pending_payout: [payoutKeys.all, walletKeys.all],
   create_proposal: [governanceKeys.all],
   execute_proposal: [governanceKeys.all],
   dispute_invoice: [invoiceKeys.all],
