@@ -23,6 +23,7 @@ import CancelInvoiceButton from '@/components/CancelInvoiceButton';
 import SkeletonRow from '@/components/SkeletonRow';
 import ErrorBoundary from '@/components/ErrorBoundary';
 import PageHeader from '@/components/PageHeader';
+import PendingPayoutsCard from '@/components/PendingPayoutsCard';
 import { useVisibleWindow } from '@/hooks/useVisibleWindow';
 import { formatDueDate } from '@/utils/dates';
 
@@ -307,6 +308,7 @@ export default function DashboardPage() {
 
       <section className="px-6 md:px-8 py-6">
         <div className="max-w-7xl mx-auto space-y-4">
+          <PendingPayoutsCard />
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 md:gap-6">
             <div className="flex items-center gap-6">
               <div className="flex items-center gap-2">

@@ -36,6 +36,7 @@ import LPTransferModal from './LPTransferModal';
 import DynamicYieldAnalyticsChart from './DynamicYieldAnalyticsChart';
 import LPYieldComparison from './LPYieldComparison';
 import LPOnboardingModal from './LPOnboardingModal';
+import PendingPayoutsCard from './PendingPayoutsCard';
 import ErrorBoundary from './ErrorBoundary';
 import { useLPSettings } from '@/hooks/useLPSettings';
 import type { DataTableColumn } from './DataTable';
@@ -652,6 +653,7 @@ export default function LPDashboard() {
         )}
       </div>
       <div className="px-6 pt-4 flex flex-col gap-3">
+        <PendingPayoutsCard />
         <YieldCalculator
           onFindMatching={(amount, discountRate) => {
             // Set filters to match the calculator values

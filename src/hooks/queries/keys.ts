@@ -79,6 +79,13 @@ export const adminKeys = {
   actionHistory: ['admin-action-history'] as const,
 };
 
+export const payoutKeys = {
+  /** Escrowed pending payouts across approved tokens. */
+  all: ['pending-payouts'] as const,
+  byRecipient: (address: string | null | undefined, tokenIds: readonly string[]) =>
+    ['pending-payouts', address ?? '', ...tokenIds.slice().sort()] as const,
+};
+
 /**
  * Recommended cache timings per query type. Centralised so the trade-off
  * between freshness and request volume is documented in one place.
@@ -117,4 +124,6 @@ export const QUERY_TIMINGS = {
   payerScore: { staleTime: 30_000, gcTime: 5 * 60_000 },
   /** Batch payer scores. */
   payerScores: { staleTime: 30_000, gcTime: 5 * 60_000 },
+  /** Escrowed pending payouts — polled quietly with 60s staleTime (#1443). */
+  pendingPayouts: { staleTime: 60_000, gcTime: 5 * 60_000 },
 } as const;

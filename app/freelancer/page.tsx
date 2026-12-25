@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef, Suspense } fr
 import { useTranslation } from 'react-i18next';
 import Navbar from '@/components/Navbar';
 import InvoiceFilterBar from '@/components/InvoiceFilterBar';
+import PendingPayoutsCard from '@/components/PendingPayoutsCard';
 import { useWallet } from '@/context/WalletContext';
 import { useToast } from '@/context/ToastContext';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
@@ -238,6 +239,8 @@ function FreelancerPageContent() {
             <h1 className="text-4xl font-bold tracking-tight mb-3">{t('freelancer.pageTitle')}</h1>
             <p className="text-on-surface-variant max-w-xl">{t('freelancer.pageSubtitle')}</p>
           </div>
+
+          <PendingPayoutsCard className="mb-8" />
 
           <div className="flex bg-surface-container-low p-1 rounded-xl w-fit mb-8 gap-1">
             {(['submit', 'my-invoices'] as Screen[]).map((s) => (

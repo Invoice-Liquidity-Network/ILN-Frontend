@@ -5,6 +5,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useId, useMemo, useState, Suspense } from 'react';
 import Dialog from '@/components/ui/Dialog';
 import Navbar from '@/components/Navbar';
+import PendingPayoutsCard from '@/components/PendingPayoutsCard';
 import { TokenAmount, TokenIcon } from '@/components/TokenSelector';
 import { useToast } from '@/context/ToastContext';
 import { useWallet } from '@/context/WalletContext';
@@ -374,152 +375,160 @@ function PayerDashboardContent() {
       )}
 
       <section className="px-8 py-8">
-        <div className="mx-auto max-w-7xl overflow-hidden rounded-2xl border border-outline-variant/10 bg-surface-container-lowest">
-          <div className="flex flex-wrap gap-2 border-b border-outline-variant/10 p-4">
-            {TABS.map((tab) => (
-              <button
-                key={tab}
-                onClick={() => setActiveTab(tab)}
-                className={`rounded-xl px-4 py-2 text-sm font-bold ${
-                  activeTab === tab
-                    ? 'bg-primary text-white'
-                    : 'bg-surface-container text-on-surface-variant'
-                }`}
-              >
-                {t(`moneyFlows.payer.tabs.${tab}`)} (
-                {invoices.filter((invoice) => invoiceTab(invoice) === tab).length})
-              </button>
-            ))}
-          </div>
+        <div className="mx-auto max-w-7xl space-y-6">
+          <PendingPayoutsCard />
+          <div className="overflow-hidden rounded-2xl border border-outline-variant/10 bg-surface-container-lowest">
+            <div className="flex flex-wrap gap-2 border-b border-outline-variant/10 p-4">
+              {TABS.map((tab) => (
+                <button
+                  key={tab}
+                  onClick={() => setActiveTab(tab)}
+                  className={`rounded-xl px-4 py-2 text-sm font-bold ${
+                    activeTab === tab
+                      ? 'bg-primary text-white'
+                      : 'bg-surface-container text-on-surface-variant'
+                  }`}
+                >
+                  {t(`moneyFlows.payer.tabs.${tab}`)} (
+                  {invoices.filter((invoice) => invoiceTab(invoice) === tab).length})
+                </button>
+              ))}
+            </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left">
-              <thead className="bg-surface-container-low">
-                <tr>
-                  {TABLE_COLUMNS.map((header) => (
-                    <th
-                      key={header}
-                      className="px-6 py-4 text-xs font-bold uppercase text-on-surface-variant"
-                    >
-                      {t(`moneyFlows.payer.columns.${header}`)}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-outline-variant/10">
-                {!isConnected || (!loading && visibleInvoices.length === 0) ? (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left">
+                <thead className="bg-surface-container-low">
                   <tr>
-                    <td colSpan={7}>
-                      <EmptyState connected={isConnected} tab={activeTab} />
-                    </td>
-                  </tr>
-                ) : loading ? (
-                  <tr>
-                    <td colSpan={7} className="px-6 py-10 text-center text-on-surface-variant">
-                      {t('moneyFlows.payer.loading')}
-                    </td>
-                  </tr>
-                ) : (
-                  visibleInvoices.map((invoice) => {
-                    const token =
-                      tokenMap.get(invoice.token ?? defaultToken?.contractId ?? '') ?? defaultToken;
-                    const disputed = activeTab === 'Disputed';
-                    const meta = disputed ? disputeMeta(invoice) : null;
-                    return (
-                      <tr
-                        key={invoice.id.toString()}
-                        className={isOverdue(invoice) ? 'bg-red-500/[0.03]' : ''}
+                    {TABLE_COLUMNS.map((header) => (
+                      <th
+                        key={header}
+                        className="px-6 py-4 text-xs font-bold uppercase text-on-surface-variant"
                       >
-                        <td className="px-6 py-5 font-bold text-primary">
-                          #{invoice.id.toString()}
-                        </td>
-                        <td className="px-6 py-5">
-                          <div translate="no" className="font-mono text-sm">
-                            {formatAddress(invoice.freelancer)}
-                          </div>
-                          <div className="text-xs text-emerald-600">
-                            {t('moneyFlows.payer.reputation', { score: 96 })}
-                          </div>
-                        </td>
-                        <td className="px-6 py-5 font-bold">
-                          {token
-                            ? formatTokenAmount(invoice.amount, token, locale)
-                            : invoice.amount.toString()}
-                        </td>
-                        <td className="px-6 py-5">
-                          {token ? <TokenIcon token={token} /> : t('moneyFlows.common.token')}
-                        </td>
-                        <td className="px-6 py-5">
-                          <div>{formatDueDate(invoice.due_date, locale)}</div>
-                          {isOverdue(invoice) && (
-                            <div className="text-xs font-semibold text-red-600">
-                              {t('moneyFlows.payer.status.Overdue')}
+                        {t(`moneyFlows.payer.columns.${header}`)}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-outline-variant/10">
+                  {!isConnected || (!loading && visibleInvoices.length === 0) ? (
+                    <tr>
+                      <td colSpan={7}>
+                        <EmptyState connected={isConnected} tab={activeTab} />
+                      </td>
+                    </tr>
+                  ) : loading ? (
+                    <tr>
+                      <td colSpan={7} className="px-6 py-10 text-center text-on-surface-variant">
+                        {t('moneyFlows.payer.loading')}
+                      </td>
+                    </tr>
+                  ) : (
+                    visibleInvoices.map((invoice) => {
+                      const token =
+                        tokenMap.get(invoice.token ?? defaultToken?.contractId ?? '') ??
+                        defaultToken;
+                      const disputed = activeTab === 'Disputed';
+                      const meta = disputed ? disputeMeta(invoice) : null;
+                      return (
+                        <tr
+                          key={invoice.id.toString()}
+                          className={isOverdue(invoice) ? 'bg-red-500/[0.03]' : ''}
+                        >
+                          <td className="px-6 py-5 font-bold text-primary">
+                            #{invoice.id.toString()}
+                          </td>
+                          <td className="px-6 py-5">
+                            <div translate="no" className="font-mono text-sm">
+                              {formatAddress(invoice.freelancer)}
                             </div>
-                          )}
-                          {meta && (
-                            <div className="text-xs text-amber-600">{t(meta.timeoutKey)}</div>
-                          )}
-                        </td>
-                        <td className="px-6 py-5">
-                          <StatusPill invoice={invoice} />
-                          {meta && (
-                            <div className="mt-2 space-y-1 text-xs text-on-surface-variant">
-                              <div>{formatDueDate(invoice.due_date, locale)}</div>
-                              <div>{t(meta.rulingKey)}</div>
-                              <button
-                                onClick={() => navigator.clipboard?.writeText(meta.evidenceHash)}
-                                className="font-mono text-primary"
-                              >
-                                <Trans
-                                  i18nKey="moneyFlows.payer.copyEvidence"
-                                  values={{ hash: formatAddress(meta.evidenceHash) }}
-                                  components={{ v: <span translate="no" /> }}
-                                />
-                              </button>
+                            <div className="text-xs text-emerald-600">
+                              {t('moneyFlows.payer.reputation', { score: 96 })}
                             </div>
-                          )}
-                        </td>
-                        <td className="px-6 py-5 text-right">
-                          {activeTab === 'Outstanding' && (
-                            <button
-                              onClick={() => handleSettle(invoice)}
-                              disabled={settlingId === invoice.id.toString()}
-                              className="rounded-lg bg-primary px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
-                            >
-                              {settlingId === invoice.id.toString()
-                                ? t('moneyFlows.payer.settling')
-                                : t('moneyFlows.payer.settle')}
-                            </button>
-                          )}
-                          {meta && (
-                            <div className="flex flex-col items-end gap-2">
-                              <Link href={meta.voteLink} className="text-xs font-bold text-primary">
-                                {t('moneyFlows.payer.governanceVote')}
-                              </Link>
-                              {(invoice.status === 'Expired' || invoice.status === 'Defaulted') && (
+                          </td>
+                          <td className="px-6 py-5 font-bold">
+                            {token
+                              ? formatTokenAmount(invoice.amount, token, locale)
+                              : invoice.amount.toString()}
+                          </td>
+                          <td className="px-6 py-5">
+                            {token ? <TokenIcon token={token} /> : t('moneyFlows.common.token')}
+                          </td>
+                          <td className="px-6 py-5">
+                            <div>{formatDueDate(invoice.due_date, locale)}</div>
+                            {isOverdue(invoice) && (
+                              <div className="text-xs font-semibold text-red-600">
+                                {t('moneyFlows.payer.status.Overdue')}
+                              </div>
+                            )}
+                            {meta && (
+                              <div className="text-xs text-amber-600">{t(meta.timeoutKey)}</div>
+                            )}
+                          </td>
+                          <td className="px-6 py-5">
+                            <StatusPill invoice={invoice} />
+                            {meta && (
+                              <div className="mt-2 space-y-1 text-xs text-on-surface-variant">
+                                <div>{formatDueDate(invoice.due_date, locale)}</div>
+                                <div>{t(meta.rulingKey)}</div>
                                 <button
-                                  onClick={() =>
-                                    setAppealState({
-                                      invoice,
-                                      evidence: '',
-                                      evidenceHash: '',
-                                      submitting: false,
-                                    })
-                                  }
-                                  className="rounded-lg bg-red-600 px-4 py-2 text-xs font-bold text-white"
+                                  onClick={() => navigator.clipboard?.writeText(meta.evidenceHash)}
+                                  className="font-mono text-primary"
                                 >
-                                  {t('moneyFlows.payer.appeal')}
+                                  <Trans
+                                    i18nKey="moneyFlows.payer.copyEvidence"
+                                    values={{ hash: formatAddress(meta.evidenceHash) }}
+                                    components={{ v: <span translate="no" /> }}
+                                  />
                                 </button>
-                              )}
-                            </div>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-6 py-5 text-right">
+                            {activeTab === 'Outstanding' && (
+                              <button
+                                onClick={() => handleSettle(invoice)}
+                                disabled={settlingId === invoice.id.toString()}
+                                className="rounded-lg bg-primary px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
+                              >
+                                {settlingId === invoice.id.toString()
+                                  ? t('moneyFlows.payer.settling')
+                                  : t('moneyFlows.payer.settle')}
+                              </button>
+                            )}
+                            {meta && (
+                              <div className="flex flex-col items-end gap-2">
+                                <Link
+                                  href={meta.voteLink}
+                                  className="text-xs font-bold text-primary"
+                                >
+                                  {t('moneyFlows.payer.governanceVote')}
+                                </Link>
+                                {(invoice.status === 'Expired' ||
+                                  invoice.status === 'Defaulted') && (
+                                  <button
+                                    onClick={() =>
+                                      setAppealState({
+                                        invoice,
+                                        evidence: '',
+                                        evidenceHash: '',
+                                        submitting: false,
+                                      })
+                                    }
+                                    className="rounded-lg bg-red-600 px-4 py-2 text-xs font-bold text-white"
+                                  >
+                                    {t('moneyFlows.payer.appeal')}
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       </section>
