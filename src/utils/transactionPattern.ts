@@ -1,4 +1,5 @@
-import type { DecodedTransaction } from './decodeTransaction';
+import { Address } from '@stellar/stellar-sdk';
+import type { DecodedOperation, DecodedTransaction } from './decodeTransaction';
 import type { TokenConfig } from './formatTokenAmount';
 
 export type ExpectedTransactionAction =
@@ -37,22 +38,62 @@ export interface TransactionArgumentSchema {
 export interface TransactionPreviewContext {
   walletAddress?: string;
   invoiceToken?: TokenConfig;
+  invoiceContractId?: string;
+  governanceContractId?: string;
+  approvedTokenIds?: readonly string[];
 }
 
 export interface TransactionMismatch {
   key: `moneyFlows.preview.mismatch.${string}`;
   values?: Record<string, string | number>;
+  /**
+   * True when the mismatch indicates a spoofed target contract, unapproved token,
+   * or tampered `approve` owner/spender and must hard-block signing.
+   */
+  blocking?: boolean;
+}
+
+type ExpectedTargetResolution =
+  | { kind: 'single'; contractId: string }
+  | { kind: 'approvedToken'; tokenIds: readonly string[] };
+
+interface ArgumentAddressCheck {
+  argIndex: number;
+  mismatchKey: `moneyFlows.preview.mismatch.${string}`;
+  expectedAddress: (context: TransactionPreviewContext) => string | undefined;
 }
 
 interface TransactionShape {
   argumentTypeVariants: string[][];
   argumentSchemas: TransactionArgumentSchema[][];
   functionName: ExpectedTransactionAction;
+  resolveExpectedTarget: (context: TransactionPreviewContext) => ExpectedTargetResolution | null;
+  argumentAddressChecks?: ArgumentAddressCheck[];
 }
+
+const resolveInvoiceTarget = (
+  context: TransactionPreviewContext
+): ExpectedTargetResolution | null =>
+  context.invoiceContractId ? { kind: 'single', contractId: context.invoiceContractId } : null;
+
+const resolveGovernanceTarget = (
+  context: TransactionPreviewContext
+): ExpectedTargetResolution | null =>
+  context.governanceContractId
+    ? { kind: 'single', contractId: context.governanceContractId }
+    : null;
+
+const resolveApprovedTokenTarget = (
+  context: TransactionPreviewContext
+): ExpectedTargetResolution | null =>
+  context.approvedTokenIds !== undefined
+    ? { kind: 'approvedToken', tokenIds: context.approvedTokenIds }
+    : null;
 
 const EXPECTED_TRANSACTION_SHAPES: Record<ExpectedTransactionAction, TransactionShape> = {
   appeal_default: {
     functionName: 'appeal_default',
+    resolveExpectedTarget: resolveInvoiceTarget,
     argumentTypeVariants: [['u64', 'bytes']],
     argumentSchemas: [
       [
@@ -63,6 +104,7 @@ const EXPECTED_TRANSACTION_SHAPES: Record<ExpectedTransactionAction, Transaction
   },
   claim_default: {
     functionName: 'claim_default',
+    resolveExpectedTarget: resolveInvoiceTarget,
     argumentTypeVariants: [['address', 'u64']],
     argumentSchemas: [
       [
@@ -73,6 +115,19 @@ const EXPECTED_TRANSACTION_SHAPES: Record<ExpectedTransactionAction, Transaction
   },
   approve: {
     functionName: 'approve',
+    resolveExpectedTarget: resolveApprovedTokenTarget,
+    argumentAddressChecks: [
+      {
+        argIndex: 0,
+        mismatchKey: 'moneyFlows.preview.mismatch.wrongOwner',
+        expectedAddress: (context) => context.walletAddress,
+      },
+      {
+        argIndex: 1,
+        mismatchKey: 'moneyFlows.preview.mismatch.wrongSpender',
+        expectedAddress: (context) => context.invoiceContractId,
+      },
+    ],
     argumentTypeVariants: [['address', 'address', 'i128', 'u32']],
     argumentSchemas: [
       [
@@ -85,11 +140,13 @@ const EXPECTED_TRANSACTION_SHAPES: Record<ExpectedTransactionAction, Transaction
   },
   cancel_invoice: {
     functionName: 'cancel_invoice',
+    resolveExpectedTarget: resolveInvoiceTarget,
     argumentTypeVariants: [['u64']],
     argumentSchemas: [[{ name: 'Invoice ID', kind: 'invoiceId' }]],
   },
   cast_vote: {
     functionName: 'cast_vote',
+    resolveExpectedTarget: resolveGovernanceTarget,
     argumentTypeVariants: [['address', 'u64', 'u32']],
     argumentSchemas: [
       [
@@ -104,6 +161,7 @@ const EXPECTED_TRANSACTION_SHAPES: Record<ExpectedTransactionAction, Transaction
   // the user approves it, the same as the invoice actions.
   create_proposal: {
     functionName: 'create_proposal',
+    resolveExpectedTarget: resolveGovernanceTarget,
     argumentTypeVariants: [['address', 'u32', 'string', 'string', 'string']],
     argumentSchemas: [
       [
@@ -117,6 +175,7 @@ const EXPECTED_TRANSACTION_SHAPES: Record<ExpectedTransactionAction, Transaction
   },
   execute_proposal: {
     functionName: 'execute_proposal',
+    resolveExpectedTarget: resolveGovernanceTarget,
     argumentTypeVariants: [['address', 'u64']],
     argumentSchemas: [
       [
@@ -127,6 +186,7 @@ const EXPECTED_TRANSACTION_SHAPES: Record<ExpectedTransactionAction, Transaction
   },
   veto_proposal: {
     functionName: 'veto_proposal',
+    resolveExpectedTarget: resolveGovernanceTarget,
     argumentTypeVariants: [['address', 'u64', 'string']],
     argumentSchemas: [
       [
@@ -138,6 +198,7 @@ const EXPECTED_TRANSACTION_SHAPES: Record<ExpectedTransactionAction, Transaction
   },
   dispute_invoice: {
     functionName: 'dispute_invoice',
+    resolveExpectedTarget: resolveInvoiceTarget,
     argumentTypeVariants: [['u64', 'bytes']],
     argumentSchemas: [
       [
@@ -148,6 +209,7 @@ const EXPECTED_TRANSACTION_SHAPES: Record<ExpectedTransactionAction, Transaction
   },
   fund_invoice: {
     functionName: 'fund_invoice',
+    resolveExpectedTarget: resolveInvoiceTarget,
     argumentTypeVariants: [
       ['address', 'u64', 'i128'],
       ['address', 'u64', 'i128', 'bool'],
@@ -168,6 +230,7 @@ const EXPECTED_TRANSACTION_SHAPES: Record<ExpectedTransactionAction, Transaction
   },
   mark_paid: {
     functionName: 'mark_paid',
+    resolveExpectedTarget: resolveInvoiceTarget,
     argumentTypeVariants: [['u64', 'i128']],
     argumentSchemas: [
       [
@@ -178,6 +241,7 @@ const EXPECTED_TRANSACTION_SHAPES: Record<ExpectedTransactionAction, Transaction
   },
   submit_invoice: {
     functionName: 'submit_invoice',
+    resolveExpectedTarget: resolveInvoiceTarget,
     argumentTypeVariants: [
       ['address', 'address', 'i128', 'u64', 'u32'],
       ['address', 'address', 'i128', 'u64', 'u32', 'address'],
@@ -227,12 +291,40 @@ export function getTransactionArgumentSchemas(
   return variantIndex >= 0 ? (shape.argumentSchemas[variantIndex] ?? []) : [];
 }
 
+function extractAddressArgument(operation: DecodedOperation, index: number): string | null {
+  const raw = operation.rawArgs?.[index];
+  if (raw) {
+    try {
+      return Address.fromScVal(raw).toString();
+    } catch {
+      return null;
+    }
+  }
+
+  const formatted = operation.args[index];
+  if (formatted && formatted.type === 'address') {
+    return formatted.value;
+  }
+  return null;
+}
+
+export function hasBlockingTransactionMismatch(
+  mismatches: readonly TransactionMismatch[]
+): boolean {
+  return mismatches.some((mismatch) => Boolean(mismatch.blocking));
+}
+
 /**
- * Returns translatable discrepancies between the UI action and the decoded XDR (#1291).
+ * Returns translatable discrepancies between the UI action and the decoded XDR (#1291, #1437).
  *
  * Behavior & invariants:
- * - Advisory & non-blocking: returns warnings (translation key and values) for `TransactionPreviewModal`
- *   to display; never mutates state or silently blocks legitimate repeated actions.
+ * - Pure function: target contract IDs, approved token IDs, and wallet address are injected via
+ *   `context` rather than imported from global constants so checks remain deterministic.
+ * - Blocking security mismatches (`blocking: true`): wrong target contract, unapproved token
+ *   contract for `approve`, or wrong `approve` owner/spender hard-block signing in
+ *   `TransactionPreviewModal`.
+ * - Advisory shape warnings (`blocking` falsy): function/argument shape discrepancies are surfaced
+ *   prominently in the modal alert banner.
  * - Non-bypassable shape lookup: uses `Object.prototype.hasOwnProperty` so prototype
  *   keys cannot resolve to an undefined shape or throw.
  * - Contract-invocation enforcement: all `ExpectedTransactionAction` shapes require a
@@ -243,7 +335,8 @@ export function getTransactionArgumentSchemas(
  */
 export function findTransactionPatternMismatches(
   decoded: DecodedTransaction | null,
-  expectedAction?: ExpectedTransactionAction
+  expectedAction?: ExpectedTransactionAction,
+  context?: TransactionPreviewContext
 ): TransactionMismatch[] {
   if (!expectedAction) return [];
   if (!decoded) return [{ key: 'moneyFlows.preview.mismatch.notDecoded' }];
@@ -272,6 +365,29 @@ export function findTransactionPatternMismatches(
 
   if (!operation.contract) {
     mismatches.push({ key: 'moneyFlows.preview.mismatch.noContract' });
+  } else if (context) {
+    const expectedTarget = expected.resolveExpectedTarget(context);
+    if (expectedTarget?.kind === 'single' && operation.contract !== expectedTarget.contractId) {
+      mismatches.push({
+        key: 'moneyFlows.preview.mismatch.wrongContract',
+        values: {
+          expected: expectedTarget.contractId,
+          actual: operation.contract,
+        },
+        blocking: true,
+      });
+    } else if (
+      expectedTarget?.kind === 'approvedToken' &&
+      !expectedTarget.tokenIds.includes(operation.contract)
+    ) {
+      mismatches.push({
+        key: 'moneyFlows.preview.mismatch.unapprovedToken',
+        values: {
+          actual: operation.contract,
+        },
+        blocking: true,
+      });
+    }
   }
 
   if (operation.functionName !== expected.functionName) {
@@ -295,6 +411,25 @@ export function findTransactionPatternMismatches(
         actual: actualArgumentTypes.join(', '),
       },
     });
+  }
+
+  if (context && expected.argumentAddressChecks) {
+    for (const check of expected.argumentAddressChecks) {
+      const expectedAddr = check.expectedAddress(context);
+      if (!expectedAddr) continue;
+
+      const actualAddr = extractAddressArgument(operation, check.argIndex);
+      if (actualAddr !== expectedAddr) {
+        mismatches.push({
+          key: check.mismatchKey,
+          values: {
+            expected: expectedAddr,
+            actual: actualAddr ?? '(missing)',
+          },
+          blocking: true,
+        });
+      }
+    }
   }
 
   return mismatches;

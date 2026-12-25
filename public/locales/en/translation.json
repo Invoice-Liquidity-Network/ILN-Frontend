@@ -537,6 +537,7 @@
       "cancelTransaction": "Cancel transaction",
       "suspicious": "Suspicious transaction pattern detected",
       "suspiciousBody": "This payload does not match the expected <v>{{action}}</v> action. Do not sign unless you understand every difference.",
+      "blockingNotice": "Signing is blocked because the target contract or token approval parameters do not match the expected ILN contract.",
       "undecodedTitle": "Unable to decode transaction",
       "undecodedBody": "The transaction payload could not be decoded. This may indicate an unexpected transaction format. Review carefully before signing.",
       "sourceAccount": "Source Account:",
@@ -558,7 +559,11 @@
         "operationCount": "Expected one <v>{{expected}}</v> operation, but found {{found}} operations.",
         "noContract": "Expected a contract invocation, but no target contract address was decoded.",
         "wrongFunction": "Expected <v>{{expected}}</v>, but the payload calls <v>{{actual}}</v>.",
-        "wrongArguments": "Expected arguments matching (<v>{{expected}}</v>), but found (<v>{{actual}}</v>)."
+        "wrongArguments": "Expected arguments matching (<v>{{expected}}</v>), but found (<v>{{actual}}</v>).",
+        "wrongContract": "Expected target contract <v>{{expected}}</v>, but the payload targets <v>{{actual}}</v>.",
+        "unapprovedToken": "Token contract <v>{{actual}}</v> is not in the approved ILN token list.",
+        "wrongSpender": "Expected approve spender <v>{{expected}}</v>, but the payload approves <v>{{actual}}</v>.",
+        "wrongOwner": "Expected approve owner <v>{{expected}}</v> (your connected wallet), but the payload specifies <v>{{actual}}</v>."
       },
       "args": {
         "Invoice ID": "Invoice ID",
