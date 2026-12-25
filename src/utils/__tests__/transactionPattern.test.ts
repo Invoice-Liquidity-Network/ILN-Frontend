@@ -20,6 +20,7 @@ const fundTransaction: DecodedTransaction = {
         { name: 'arg0', type: 'address', value: 'GTEST' },
         { name: 'arg1', type: 'u64', value: '42' },
         { name: 'arg2', type: 'i128', value: '1000000' },
+        { name: 'arg3', type: 'bool', value: 'false' },
       ],
       rawArgs: [],
     },
@@ -147,7 +148,42 @@ describe('findTransactionPatternMismatches', () => {
     );
 
     expect(mismatches).toHaveLength(1);
-    expect(mismatches[0]).toContain('Expected arguments matching (address, u64, i128)');
+    expect(mismatches[0]).toContain('Expected arguments matching (address, u64, i128, bool)');
+  });
+
+  it('rejects obsolete fund_invoice 3-arg and submit_invoice legacy shapes', () => {
+    const legacyFund: DecodedTransaction = {
+      ...fundTransaction,
+      operations: [
+        {
+          ...fundTransaction.operations[0],
+          args: fundTransaction.operations[0].args.slice(0, 3),
+        },
+      ],
+    };
+    expect(findTransactionPatternMismatches(legacyFund, 'fund_invoice')).toHaveLength(1);
+
+    const legacySubmitWithStringReferral: DecodedTransaction = {
+      ...fundTransaction,
+      operations: [
+        {
+          ...fundTransaction.operations[0],
+          functionName: 'submit_invoice',
+          args: [
+            { name: 'arg0', type: 'address', value: 'GTEST' },
+            { name: 'arg1', type: 'address', value: 'GPAYER' },
+            { name: 'arg2', type: 'i128', value: '1000000' },
+            { name: 'arg3', type: 'u64', value: '1799808000' },
+            { name: 'arg4', type: 'u32', value: '500' },
+            { name: 'arg5', type: 'address', value: 'CTOKEN' },
+            { name: 'arg6', type: 'string', value: 'REF42' },
+          ],
+        },
+      ],
+    };
+    expect(
+      findTransactionPatternMismatches(legacySubmitWithStringReferral, 'submit_invoice')
+    ).toHaveLength(1);
   });
 
   it('fails closed on unrecognized or prototype-key expectedAction values', () => {
