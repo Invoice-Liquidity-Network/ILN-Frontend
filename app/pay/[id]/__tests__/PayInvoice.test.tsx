@@ -28,13 +28,20 @@ vi.mock('@/context/ToastContext', () => ({
   useToast: vi.fn(),
 }));
 
-vi.mock('@/utils/soroban', () => ({
-  getInvoice: vi.fn(),
-  InvoiceStateChangedError: class InvoiceStateChangedError extends Error {},
-  markPaid: vi.fn(),
-  preflightInvoiceState: vi.fn(async (inv: unknown) => inv),
-  submitSignedTransaction: vi.fn(),
-}));
+vi.mock('@/utils/soroban', async () => {
+  const sq = await import('@/utils/settlementQuote');
+  return {
+    getInvoice: vi.fn(),
+    getOutstandingFromQuote: sq.getOutstandingFromQuote,
+    InvoiceStateChangedError: class InvoiceStateChangedError extends Error {},
+    mapSettlementQuoteError: sq.mapSettlementQuoteError,
+    markPaid: vi.fn(),
+    preflightInvoiceState: vi.fn(async (inv: unknown) => inv),
+    quoteSettlement: vi.fn(),
+    SettlementQuoteError: sq.SettlementQuoteError,
+    submitSignedTransaction: vi.fn(),
+  };
+});
 
 describe('PayInvoicePage', () => {
   const mockInvoice = {
@@ -56,6 +63,14 @@ describe('PayInvoicePage', () => {
     vi.clearAllMocks();
     (useToast as any).mockReturnValue(mockToast);
     (soroban.getInvoice as any).mockResolvedValue(mockInvoice);
+    (soroban.quoteSettlement as any).mockImplementation(async (invoiceId: bigint, amount: bigint) => ({
+      invoice_id: invoiceId,
+      gross_payment: amount,
+      completes_invoice: amount === mockInvoice.amount,
+      protocol_fee: 0n,
+      net_payout: amount,
+      remaining_after_payment: mockInvoice.amount > amount ? mockInvoice.amount - amount : 0n,
+    }));
   });
 
   it('should render invoice summary without wallet connection', async () => {
@@ -167,11 +182,15 @@ describe('PayInvoicePage', () => {
     const input = screen.getByPlaceholderText('0.00');
     fireEvent.change(input, { target: { value: '50' } });
 
-    // Confirm payment
+    // Confirm payment once debounced quote finishes
     const confirmBtn = screen.getByText('Confirm Payment');
+    await waitFor(() => {
+      expect(confirmBtn).not.toBeDisabled();
+    });
     fireEvent.click(confirmBtn);
 
     await waitFor(() => {
+      expect(soroban.quoteSettlement).toHaveBeenCalledWith(1n, 500000000n);
       expect(soroban.markPaid).toHaveBeenCalledWith('GPAYER', 1n, 500000000n); // 50 USDC in stroops
       expect(soroban.submitSignedTransaction).toHaveBeenCalled();
       expect(mockToast.updateToast).toHaveBeenCalledWith(
@@ -204,8 +223,11 @@ describe('PayInvoicePage', () => {
     const payFullBtn = screen.getByText(/Pay Full Remaining Amount/);
     fireEvent.click(payFullBtn);
 
-    // Confirm payment
+    // Confirm payment once debounced quote finishes
     const confirmBtn = screen.getByText('Confirm Payment');
+    await waitFor(() => {
+      expect(confirmBtn).not.toBeDisabled();
+    });
     fireEvent.click(confirmBtn);
 
     await waitFor(() => {
@@ -236,10 +258,118 @@ describe('PayInvoicePage', () => {
     // Enter amount and confirm
     const input = screen.getByPlaceholderText('0.00');
     fireEvent.change(input, { target: { value: '50' } });
-    fireEvent.click(screen.getByText('Confirm Payment'));
+    const confirmBtn = screen.getByText('Confirm Payment');
+    await waitFor(() => {
+      expect(confirmBtn).not.toBeDisabled();
+    });
+    fireEvent.click(confirmBtn);
 
     await waitFor(() => {
       expect(soroban.getInvoice).toHaveBeenCalledTimes(2); // Initial + refresh
+    });
+  });
+
+  it('shows quoted outstanding balance derived from quote_settlement', async () => {
+    (useWallet as any).mockReturnValue({ address: 'GPAYER' });
+    (soroban.quoteSettlement as any).mockResolvedValueOnce({
+      invoice_id: 1n,
+      gross_payment: 1n,
+      completes_invoice: false,
+      protocol_fee: 0n,
+      net_payout: 0n,
+      remaining_after_payment: 599_999_999n,
+    });
+
+    const params = Promise.resolve({ id: '1' }) as any;
+    params._resolvedValue = { id: '1' };
+    render(<PayInvoicePage params={params} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('quoted-outstanding')).toHaveTextContent(/Outstanding:\s+600\s+USDC/);
+    });
+  });
+
+  it('disables payment UI with contract reason when quote_settlement reports InvoiceDisputed', async () => {
+    (useWallet as any).mockReturnValue({ address: 'GPAYER' });
+    (soroban.quoteSettlement as any).mockRejectedValueOnce(
+      new soroban.SettlementQuoteError(
+        'InvoiceDisputed',
+        'This invoice is currently disputed and payments are disabled until resolved.',
+        'Invoice Disputed'
+      )
+    );
+
+    const params = Promise.resolve({ id: '1' }) as any;
+    params._resolvedValue = { id: '1' };
+    render(<PayInvoicePage params={params} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('Invoice Disputed');
+      expect(screen.getByRole('alert')).toHaveTextContent(/disputed/i);
+      expect(screen.getByRole('button', { name: 'Make Payment' })).toBeDisabled();
+    });
+  });
+
+  it('refreshes quote_settlement immediately before markPaid and blocks signing on OverpaymentRejected', async () => {
+    const mockSignTx = vi.fn();
+    (useWallet as any).mockReturnValue({
+      address: 'GPAYER',
+      signTx: mockSignTx,
+    });
+
+    (soroban.quoteSettlement as any)
+      // Initial page quote
+      .mockResolvedValueOnce({
+        invoice_id: 1n,
+        gross_payment: 1n,
+        completes_invoice: false,
+        protocol_fee: 0n,
+        net_payout: 0n,
+        remaining_after_payment: 999_999_999n,
+      })
+      // Modal debounced quote
+      .mockResolvedValueOnce({
+        invoice_id: 1n,
+        gross_payment: 500_000_000n,
+        completes_invoice: false,
+        protocol_fee: 0n,
+        net_payout: 0n,
+        remaining_after_payment: 500_000_000n,
+      })
+      // Final preflight quote right before markPaid rejects (e.g. concurrent payment landed)
+      .mockRejectedValueOnce(
+        new soroban.SettlementQuoteError(
+          'OverpaymentRejected',
+          'The payment amount exceeds the remaining balance owed on this invoice.',
+          'Amount Exceeds Outstanding Balance'
+        )
+      );
+
+    const params = Promise.resolve({ id: '1' }) as any;
+    params._resolvedValue = { id: '1' };
+    render(<PayInvoicePage params={params} />);
+
+    await waitFor(() => {
+      fireEvent.click(screen.getByText('Make Payment'));
+    });
+
+    fireEvent.change(screen.getByPlaceholderText('0.00'), { target: { value: '50' } });
+    const confirmBtn = screen.getByText('Confirm Payment');
+    await waitFor(() => {
+      expect(confirmBtn).not.toBeDisabled();
+    });
+    fireEvent.click(confirmBtn);
+
+    await waitFor(() => {
+      expect(soroban.markPaid).not.toHaveBeenCalled();
+      expect(soroban.submitSignedTransaction).not.toHaveBeenCalled();
+      expect(mockToast.updateToast).toHaveBeenCalledWith(
+        'toast-id',
+        expect.objectContaining({
+          type: 'error',
+          title: 'Amount Exceeds Outstanding Balance',
+        })
+      );
     });
   });
 });
