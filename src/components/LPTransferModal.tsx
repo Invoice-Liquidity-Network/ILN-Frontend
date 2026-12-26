@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import { Invoice } from '@/utils/soroban';
 import { useTransaction } from '@/hooks/useTransaction';
+import { buildMoneyFlowOperationKey } from '@/lib/pending-transactions';
 import { useWallet } from '@/context/WalletContext';
 import { useBalances } from '@/hooks/useBalances';
 import TokenSelector from './TokenSelector';
@@ -146,11 +147,17 @@ export default function LPTransferModal({ invoice, onClose, onSuccess }: LPTrans
     setValidationError(null);
 
     try {
-      const tx = await buildTransferLPPositionTx(address!, invoice.id, recipient.trim());
-      const txResult = await execute(
-        tx,
-        `Transfer ${formatTokenAmount(invoice.amount, selectedToken)} LP position #${invoice.id}`
+      const transferOpKey = buildMoneyFlowOperationKey(
+        'transfer_lp_position',
+        invoice.id,
+        address!,
+        recipient.trim()
       );
+      const tx = await buildTransferLPPositionTx(address!, invoice.id, recipient.trim());
+      const txResult = await execute(tx, {
+        operationKey: transferOpKey,
+        title: `Transfer ${formatTokenAmount(invoice.amount, selectedToken)} LP position #${invoice.id}`,
+      });
       if (txResult.ok) {
         onSuccess(invoice, recipient.trim());
       }

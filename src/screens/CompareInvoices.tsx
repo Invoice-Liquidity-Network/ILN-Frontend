@@ -5,6 +5,10 @@ import { useSearchParams, useRouter } from 'next/navigation';
 import { useWallet } from '@/context/WalletContext';
 import { useToast } from '@/context/ToastContext';
 import { useTransaction } from '@/hooks/useTransaction';
+import {
+  buildMoneyFlowOperationKey,
+  DuplicatePendingOperationError,
+} from '@/lib/pending-transactions';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import { getAllInvoices, Invoice, fundInvoice, submitSignedTransaction } from '@/utils/soroban';
@@ -121,21 +125,45 @@ export default function CompareInvoicesScreen() {
 
     setFundingInvoiceId(invoice.id.toString());
 
-    const result = await execute(
-      async (signTx) => {
-        const tx = await fundInvoice(address, invoice.id);
-        return submitSignedTransaction({ tx, signTx });
-      },
-      {
-        title: 'Funding Invoice...',
-        pendingMessage: 'Waiting for wallet signature...',
-        successTitle: 'Funded Successfully',
-        successMessage: 'Invoice funded successfully.',
-      }
+    const fundOpKey = buildMoneyFlowOperationKey(
+      'fund_invoice',
+      invoice.id,
+      address,
+      invoice.amount
     );
+    let result;
+    try {
+      result = await execute(
+        async (signTx) => {
+          const tx = await fundInvoice(address, invoice.id);
+          return submitSignedTransaction({
+            tx,
+            signTx,
+            pendingLabel: fundOpKey,
+            operationKey: fundOpKey,
+            address,
+          });
+        },
+        {
+          expectedAction: 'fund_invoice',
+          operationKey: fundOpKey,
+          title: 'Funding Invoice...',
+          pendingMessage: 'Waiting for wallet signature...',
+          successTitle: 'Funded Successfully',
+          successMessage: 'Invoice funded successfully.',
+        }
+      );
+    } catch (err) {
+      if (err instanceof DuplicatePendingOperationError) {
+        setFundingInvoiceId(null);
+        return;
+      }
+      setFundingInvoiceId(null);
+      throw err;
+    }
 
     setFundingInvoiceId(null);
-    if (result) {
+    if (result && (typeof result !== 'object' || !('ok' in result) || result.ok)) {
       router.push('/lp');
     }
   };

@@ -5,6 +5,10 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslation } from 'react-i18next';
 import { useTransaction } from '@/hooks/useTransaction';
+import {
+  buildMoneyFlowOperationKey,
+  DuplicatePendingOperationError,
+} from '@/lib/pending-transactions';
 import { useWallet } from '@/context/WalletContext';
 import { useToast } from '@/context/ToastContext';
 import { TokenAmount } from './TokenSelector';
@@ -203,20 +207,38 @@ export default function LPDashboard() {
 
     setClaimingInvoiceId(invoice.id.toString());
 
-    const result = await execute(
-      async (signTx) => {
-        const tx = await claimDefault(address, invoice.id);
-        return submitSignedTransaction({ tx, signTx });
-      },
-      {
-        expectedAction: 'claim_default',
-        idempotencyKey: `claim_default:${address}:${invoice.id.toString()}`,
-        title: `Claiming default for #${invoice.id.toString()}...`,
-        pendingMessage: 'Waiting for wallet signature...',
-        successTitle: 'Default claimed',
-        successMessage: `Default claim for invoice #${invoice.id.toString()} succeeded.`,
+    const claimOperationKey = buildMoneyFlowOperationKey('claim_default', invoice.id, address);
+    let result;
+    try {
+      result = await execute(
+        async (signTx) => {
+          const tx = await claimDefault(address, invoice.id);
+          return submitSignedTransaction({
+            tx,
+            signTx,
+            pendingLabel: claimOperationKey,
+            operationKey: claimOperationKey,
+            address,
+          });
+        },
+        {
+          expectedAction: 'claim_default',
+          operationKey: claimOperationKey,
+          idempotencyKey: claimOperationKey,
+          title: `Claiming default for #${invoice.id.toString()}...`,
+          pendingMessage: 'Waiting for wallet signature...',
+          successTitle: 'Default claimed',
+          successMessage: `Default claim for invoice #${invoice.id.toString()} succeeded.`,
+        }
+      );
+    } catch (err) {
+      if (err instanceof DuplicatePendingOperationError) {
+        setClaimingInvoiceId(null);
+        return;
       }
-    );
+      setClaimingInvoiceId(null);
+      throw err;
+    }
 
     setClaimingInvoiceId(null);
     if (!result) {
@@ -233,19 +255,38 @@ export default function LPDashboard() {
 
     setClaimingInsuranceId(invoice.id.toString());
 
-    await execute(
-      async (signTx) => {
-        const { claimInsurance } = await import('@/utils/soroban');
-        const tx = await claimInsurance(address, invoice.id);
-        return submitSignedTransaction({ tx, signTx });
-      },
-      {
-        title: `Filing insurance claim for #${invoice.id.toString()}...`,
-        pendingMessage: 'Waiting for wallet signature...',
-        successTitle: 'Claim Filed',
-        successMessage: `Insurance claim for invoice #${invoice.id.toString()} has been submitted.`,
-      }
+    const insuranceOperationKey = buildMoneyFlowOperationKey(
+      'claim_insurance',
+      invoice.id,
+      address
     );
+    try {
+      await execute(
+        async (signTx) => {
+          const { claimInsurance } = await import('@/utils/soroban');
+          const tx = await claimInsurance(address, invoice.id);
+          return submitSignedTransaction({
+            tx,
+            signTx,
+            pendingLabel: insuranceOperationKey,
+            operationKey: insuranceOperationKey,
+            address,
+          });
+        },
+        {
+          operationKey: insuranceOperationKey,
+          title: `Filing insurance claim for #${invoice.id.toString()}...`,
+          pendingMessage: 'Waiting for wallet signature...',
+          successTitle: 'Claim Filed',
+          successMessage: `Insurance claim for invoice #${invoice.id.toString()} has been submitted.`,
+        }
+      );
+    } catch (err) {
+      if (!(err instanceof DuplicatePendingOperationError)) {
+        setClaimingInsuranceId(null);
+        throw err;
+      }
+    }
 
     setClaimingInsuranceId(null);
   };

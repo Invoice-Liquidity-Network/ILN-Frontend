@@ -6,6 +6,12 @@ import TokenSelector, { TokenAmount } from './TokenSelector';
 import { useApprovedTokens } from '@/hooks/useApprovedTokens';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
 import {
+  buildApprovalOperationKey,
+  buildMoneyFlowOperationKey,
+  DuplicatePendingOperationError,
+} from '@/lib/pending-transactions';
+import { CONTRACT_ID, TESTNET_USDC_TOKEN_ID } from '@/constants';
+import {
   buildApproveTokenTransaction,
   fundInvoice,
   getFeeTiers,
@@ -212,31 +218,55 @@ export default function FundConfirmModal({
       token: selectedToken?.symbol || 'token',
     });
 
-    const result = await execute(
-      async (signTx) => {
-        const tx = await buildApproveTokenTransaction({
-          owner: address,
-          amount: invoice.amount,
-          tokenId: selectedTokenId || invoice.token || '',
-        });
-        return submitSignedTransaction({ tx, signTx });
-      },
-      {
-        expectedAction: 'approve',
-        idempotencyKey: `approve:${invoice.id.toString()}:${address}`,
-        invoiceToken: selectedToken ?? selectedInvoiceToken ?? undefined,
-        title: t('moneyFlows.fund.approvingTitle', {
-          symbol: selectedToken?.symbol || t('moneyFlows.common.token'),
-        }),
-        pendingMessage: t('moneyFlows.common.waitingSignature'),
-        successTitle: t('moneyFlows.fund.approvedTitle', {
-          symbol: selectedToken?.symbol || t('moneyFlows.common.token'),
-        }),
-        successMessage: t('moneyFlows.fund.approvedMessage', {
-          amount: formatTokenAmount(invoice.amount, selectedToken || selectedInvoiceToken!, locale),
-        }),
+    const approvalTokenId = selectedTokenId || invoice.token || TESTNET_USDC_TOKEN_ID;
+    const approvalOperationKey = buildApprovalOperationKey({
+      tokenId: approvalTokenId,
+      spender: CONTRACT_ID,
+      owner: address,
+      amount: invoice.amount,
+    });
+
+    let result;
+    try {
+      result = await execute(
+        async (signTx) => {
+          const tx = await buildApproveTokenTransaction({
+            owner: address,
+            amount: invoice.amount,
+            tokenId: selectedTokenId || invoice.token || '',
+          });
+          return submitSignedTransaction({
+            tx,
+            signTx,
+            pendingLabel: approvalOperationKey,
+            operationKey: approvalOperationKey,
+            address,
+          });
+        },
+        {
+          expectedAction: 'approve',
+          operationKey: approvalOperationKey,
+          idempotencyKey: approvalOperationKey,
+          invoiceToken: selectedToken ?? selectedInvoiceToken ?? undefined,
+          title: t('moneyFlows.fund.approvingTitle', {
+            symbol: selectedToken?.symbol || t('moneyFlows.common.token'),
+          }),
+          pendingMessage: t('moneyFlows.common.waitingSignature'),
+          successTitle: t('moneyFlows.fund.approvedTitle', {
+            symbol: selectedToken?.symbol || t('moneyFlows.common.token'),
+          }),
+          successMessage: t('moneyFlows.fund.approvedMessage', {
+            amount: formatTokenAmount(invoice.amount, selectedToken || selectedInvoiceToken!, locale),
+          }),
+        }
+      );
+    } catch (err) {
+      if (err instanceof DuplicatePendingOperationError) {
+        setFundingError('A previous transaction for this invoice is still confirming');
+        return;
       }
-    );
+      throw err;
+    }
 
     if (!result.ok) {
       if (result.kind !== 'cancelled') {
@@ -276,23 +306,46 @@ export default function FundConfirmModal({
       return;
     }
 
-    const result = await execute(
-      async (signTx) => {
-        const tx = await fundInvoice(address, invoice.id, {
-          preflightedInvoice,
-          requireOracleVerification: oracleEnabled ? requireOracleVerification : false,
-        });
-        return submitSignedTransaction({ tx, signTx });
-      },
-      {
-        expectedAction: 'fund_invoice',
-        invoiceToken: selectedToken ?? selectedInvoiceToken ?? undefined,
-        title: t('moneyFlows.fund.funding'),
-        pendingMessage: t('moneyFlows.common.waitingSignature'),
-        successTitle: t('moneyFlows.fund.fundedTitle'),
-        successMessage: t('moneyFlows.fund.fundedMessage'),
-      }
+    const fundOperationKey = buildMoneyFlowOperationKey(
+      'fund_invoice',
+      invoice.id,
+      address,
+      invoice.amount
     );
+
+    let result;
+    try {
+      result = await execute(
+        async (signTx) => {
+          const tx = await fundInvoice(address, invoice.id, {
+            preflightedInvoice,
+            requireOracleVerification: oracleEnabled ? requireOracleVerification : false,
+          });
+          return submitSignedTransaction({
+            tx,
+            signTx,
+            pendingLabel: fundOperationKey,
+            operationKey: fundOperationKey,
+            address,
+          });
+        },
+        {
+          expectedAction: 'fund_invoice',
+          operationKey: fundOperationKey,
+          invoiceToken: selectedToken ?? selectedInvoiceToken ?? undefined,
+          title: t('moneyFlows.fund.funding'),
+          pendingMessage: t('moneyFlows.common.waitingSignature'),
+          successTitle: t('moneyFlows.fund.fundedTitle'),
+          successMessage: t('moneyFlows.fund.fundedMessage'),
+        }
+      );
+    } catch (err) {
+      if (err instanceof DuplicatePendingOperationError) {
+        setFundingError('A previous transaction for this invoice is still confirming');
+        return;
+      }
+      throw err;
+    }
 
     if (result.ok) {
       trackFunnelStep('lp_funding', 'completed', {

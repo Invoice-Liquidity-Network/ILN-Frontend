@@ -6,6 +6,7 @@ import { useToast } from '@/context/ToastContext';
 import { useTransaction } from '@/hooks/useTransaction';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { markPaid, type Invoice } from '@/utils/soroban';
+import { buildMoneyFlowOperationKey } from '@/lib/pending-transactions';
 import type { TokenConfig } from '@/utils/formatTokenAmount';
 
 interface MarkPaidButtonProps {
@@ -59,15 +60,30 @@ export default function MarkPaidButton({
     });
 
     try {
+      const operationKey = buildMoneyFlowOperationKey(
+        'mark_paid',
+        invoice.id,
+        walletAddress,
+        invoice.amount
+      );
       const tx = await markPaid(walletAddress, invoice.id, invoice.amount);
-      const result = await execute(tx, {
+      const txResult = await execute(tx, {
         expectedAction: 'mark_paid',
+        operationKey,
         invoiceToken,
         title: t('moneyFlows.markPaid.action'),
       });
 
-      if (!result.ok) throw new Error(result.error);
-      const txHash = result.result;
+      if (txResult && typeof txResult === 'object' && 'ok' in txResult && !txResult.ok) {
+        throw new Error(txResult.error);
+      }
+      const txHash =
+        typeof txResult === 'string'
+          ? txResult
+          : txResult && typeof txResult === 'object' && 'ok' in txResult
+            ? txResult.result
+            : null;
+      if (!txHash) throw new Error(t('moneyFlows.common.notSubmitted'));
 
       onPaid?.({ ...invoice, status: 'Paid' });
       updateToast(toastId, {

@@ -10,6 +10,7 @@ import {
   preflightInvoiceState,
   type Invoice,
 } from '@/utils/soroban';
+import { buildMoneyFlowOperationKey } from '@/lib/pending-transactions';
 
 /**
  * Returns true only when an invoice is in the `Pending` state and has no
@@ -80,14 +81,24 @@ export default function CancelInvoiceButton({
         );
       }
 
+      const operationKey = buildMoneyFlowOperationKey('cancel_invoice', invoice.id, walletAddress);
       const { tx } = await cancelInvoice(walletAddress, invoice.id);
-      const result = await execute(tx, {
+      const txResult = await execute(tx, {
         expectedAction: 'cancel_invoice',
+        operationKey,
         title: 'Cancel invoice',
       });
 
-      if (!result.ok) throw new Error(result.error);
-      const txHash = result.result;
+      if (txResult && typeof txResult === 'object' && 'ok' in txResult && !txResult.ok) {
+        throw new Error(txResult.error);
+      }
+      const txHash =
+        typeof txResult === 'string'
+          ? txResult
+          : txResult && typeof txResult === 'object' && 'ok' in txResult
+            ? txResult.result
+            : null;
+      if (!txHash) throw new Error('Transaction was not submitted.');
 
       const cancelledInvoice = { ...invoice, status: 'Cancelled' };
       onCancelled?.(cancelledInvoice);

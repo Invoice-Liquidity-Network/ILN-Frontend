@@ -10,6 +10,10 @@ import { useToast } from '@/context/ToastContext';
 import { useWallet } from '@/context/WalletContext';
 import { useApprovedTokens } from '@/hooks/useApprovedTokens';
 import { useTransaction } from '@/hooks/useTransaction';
+import {
+  buildMoneyFlowOperationKey,
+  DuplicatePendingOperationError,
+} from '@/lib/pending-transactions';
 import { APPEAL_WINDOW_LEDGERS, formatLedgerWindow, hashEvidence } from '@/utils/evidence';
 import { formatAddress, formatTokenAmount } from '@/utils/format';
 import {
@@ -249,8 +253,20 @@ function PayerDashboardContent() {
       title: t('moneyFlows.payer.settlingTitle', { id: invoice.id.toString() }),
     });
     try {
+      const settleOpKey = buildMoneyFlowOperationKey(
+        'mark_paid',
+        invoice.id,
+        address,
+        invoice.amount
+      );
       const tx = await markPaid(address, invoice.id, invoice.amount);
-      const { txHash } = await submitSignedTransaction({ tx, signTx });
+      const { txHash } = await submitSignedTransaction({
+        tx,
+        signTx,
+        pendingLabel: settleOpKey,
+        operationKey: settleOpKey,
+        address,
+      });
       updateToast(toastId, {
         type: 'success',
         title: t('moneyFlows.payer.settledTitle'),
@@ -283,18 +299,36 @@ function PayerDashboardContent() {
     if (!appealState || !address) return;
     setAppealState({ ...appealState, submitting: true });
     const { invoice, evidenceHash } = appealState;
-    const result = await execute(
-      async (signTransaction) => {
-        const tx = await appealDefault(address, invoice.id, evidenceHash);
-        return submitSignedTransaction({ tx, signTx: signTransaction });
-      },
-      {
-        expectedAction: 'appeal_default',
-        idempotencyKey: `appeal_default:${address}:${invoice.id.toString()}:${evidenceHash}`,
-        title: t('moneyFlows.payer.appealing', { id: invoice.id.toString() }),
-        successTitle: t('moneyFlows.payer.appealed'),
+    const appealOpKey = buildMoneyFlowOperationKey('appeal_default', invoice.id, address);
+    let result;
+    try {
+      result = await execute(
+        async (signTransaction) => {
+          const tx = await appealDefault(address, invoice.id, evidenceHash);
+          return submitSignedTransaction({
+            tx,
+            signTx: signTransaction,
+            pendingLabel: appealOpKey,
+            operationKey: appealOpKey,
+            address,
+          });
+        },
+        {
+          expectedAction: 'appeal_default',
+          operationKey: appealOpKey,
+          idempotencyKey: `${appealOpKey}:${evidenceHash}`,
+          title: t('moneyFlows.payer.appealing', { id: invoice.id.toString() }),
+          successTitle: t('moneyFlows.payer.appealed'),
+        }
+      );
+    } catch (err) {
+      if (err instanceof DuplicatePendingOperationError) {
+        setAppealState({ ...appealState, submitting: false });
+        return;
       }
-    );
+      setAppealState({ ...appealState, submitting: false });
+      throw err;
+    }
     if (result.ok) {
       setInvoices((current) =>
         current.map((item) => (item.id === invoice.id ? { ...item, status: 'Appealed' } : item))

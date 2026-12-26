@@ -3,6 +3,7 @@ import { NEXT_PUBLIC_INSURANCE_POOL_ENABLED } from '@/constants';
 import { trackEvent } from '@/lib/analytics';
 import { useInsurance } from '@/hooks/useInsurance';
 import { useTransaction } from '@/hooks/useTransaction';
+import { DuplicatePendingOperationError } from '@/lib/pending-transactions';
 import { useWallet } from '@/context/WalletContext';
 import { depositPremium, submitSignedTransaction } from '@/utils/soroban';
 import { formatTokenAmount } from '@/utils/format';
@@ -31,19 +32,34 @@ export default function InsurancePoolPanel() {
 
     const amount = BigInt(parseFloat(premiumAmount) * 10 ** (defaultToken?.decimals ?? 7));
 
-    await execute(
-      async (signTx) => {
-        const tx = await depositPremium(address, amount);
-        return submitSignedTransaction({ tx, signTx });
-      },
-      {
-        title: 'Enrolling in Protection',
-        successTitle: 'Enrolled Successfully',
-        successMessage: `You have deposited ${premiumAmount} ${
-          defaultToken?.symbol ?? 'USDC'
-        } into the insurance pool.`,
+    const depositOpKey = `deposit_premium:${address}:${amount.toString()}`;
+    try {
+      await execute(
+        async (signTx) => {
+          const tx = await depositPremium(address, amount);
+          return submitSignedTransaction({
+            tx,
+            signTx,
+            pendingLabel: depositOpKey,
+            operationKey: depositOpKey,
+            address,
+          });
+        },
+        {
+          operationKey: depositOpKey,
+          title: 'Enrolling in Protection',
+          successTitle: 'Enrolled Successfully',
+          successMessage: `You have deposited ${premiumAmount} ${
+            defaultToken?.symbol ?? 'USDC'
+          } into the insurance pool.`,
+        }
+      );
+    } catch (err) {
+      if (err instanceof DuplicatePendingOperationError) {
+        return;
       }
-    );
+      throw err;
+    }
     refresh();
   };
 

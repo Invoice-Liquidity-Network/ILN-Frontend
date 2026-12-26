@@ -4,7 +4,17 @@ import { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { Transaction } from '@stellar/stellar-sdk';
-import { submitSignedTransaction, TransactionTimeoutError } from '@/utils/soroban';
+import {
+  getSorobanTransactionStatus,
+  submitSignedTransaction,
+  TransactionTimeoutError,
+} from '@/utils/soroban';
+import {
+  assertOperationNotPending,
+  DuplicatePendingOperationError,
+  reconcilePendingTransactions,
+} from '@/lib/pending-transactions';
+import { getExplorerTxUrl } from '@/utils/explorer';
 import { useToast } from '@/context/ToastContext';
 import { useWallet } from '@/context/WalletContext';
 import { notifyTxSuccess } from '@/utils/txEvents';
@@ -43,6 +53,8 @@ export interface ExecuteOptions {
   expectedAction?: ExpectedTransactionAction;
   invalidate?: QueryKey[];
   idempotencyKey?: string;
+  /** Persistent cross-reload operation key checked against pending storage (#1447). */
+  operationKey?: string;
   title?: string;
   pendingMessage?: string;
   successTitle?: string;
@@ -295,9 +307,86 @@ export function useTransaction(): UseTransactionResult {
       const successTitle = resolvedOptions.successTitle ?? 'Transaction complete';
       const successMessage = resolvedOptions.successMessage ?? 'Your transaction was confirmed.';
 
+      // Cross-reload / reconnect pending-operation idempotency guard (#1447).
+      // Runs after the wrong-network check and before requestPreview / signing.
+      const persistentOperationKey = resolvedOptions.operationKey?.trim() || undefined;
+      if (persistentOperationKey) {
+        try {
+          assertOperationNotPending(persistentOperationKey);
+        } catch (err) {
+          if (err instanceof DuplicatePendingOperationError) {
+            const duplicateMsg = 'A previous transaction for this invoice is still confirming';
+            const explorerUrl = getExplorerTxUrl(err.existingHash);
+            setError(duplicateMsg);
+            setSuccess(false);
+            setTxHash(err.existingHash);
+            const dupToastId = addToast({
+              type: 'warning',
+              title: 'Transaction still confirming',
+              txHash: err.existingHash,
+              message: (
+                <div className="flex flex-col gap-1">
+                  <span>{duplicateMsg}</span>
+                  {explorerUrl ? (
+                    <a
+                      href={explorerUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-xs underline opacity-90"
+                    >
+                      View pending transaction ({err.existingHash.slice(0, 8)}…)
+                    </a>
+                  ) : (
+                    <span className="text-xs opacity-80">
+                      Pending hash: {err.existingHash.slice(0, 8)}…
+                    </span>
+                  )}
+                </div>
+              ),
+              action: {
+                label: 'Check status',
+                onClick: () => {
+                  void reconcilePendingTransactions(async (hash) => {
+                    const status = await getSorobanTransactionStatus(hash);
+                    return status === 'not_found' ? 'confirming' : status;
+                  }).then((summary) => {
+                    if (summary.confirmed.includes(err.existingHash)) {
+                      setError(null);
+                      updateToast(dupToastId, {
+                        type: 'success',
+                        title: 'Previous transaction confirmed',
+                        message: 'The pending transaction has settled on-chain.',
+                        txHash: err.existingHash,
+                      });
+                    } else if (summary.failed.includes(err.existingHash)) {
+                      setError(null);
+                      updateToast(dupToastId, {
+                        type: 'info',
+                        title: 'Previous transaction failed',
+                        message: 'The previous attempt failed on-chain. You may try again.',
+                        txHash: err.existingHash,
+                      });
+                    } else {
+                      updateToast(dupToastId, {
+                        type: 'warning',
+                        title: 'Still confirming',
+                        message: duplicateMsg,
+                        txHash: err.existingHash,
+                      });
+                    }
+                  });
+                },
+              },
+            });
+            throw err;
+          }
+          throw err;
+        }
+      }
+
       inFlightRef.current = true;
-      // Transaction retry idempotency (#1146, #1448): only cache confirmed results when an explicit idempotencyKey is provided; never key by toast title.
-      const explicitKey = resolvedOptions.idempotencyKey;
+      // Transaction retry idempotency (#1146, #1448): only cache confirmed results when an explicit key is provided; never key by toast title.
+      const explicitKey = persistentOperationKey || resolvedOptions.idempotencyKey;
       const opKey = explicitKey || resolvedOptions.expectedAction || 'generic-operation';
 
       // If identical operation is already in flight, prevent duplicate signing/submission
@@ -336,7 +425,9 @@ export function useTransaction(): UseTransactionResult {
               const { txHash: settledHash } = await submitSignedTransaction({
                 tx: txOrOperation,
                 signTx,
-                pendingLabel: resolvedOptions.expectedAction ?? 'transaction',
+                pendingLabel: persistentOperationKey ?? resolvedOptions.expectedAction ?? 'soroban_tx',
+                operationKey: persistentOperationKey,
+                address,
                 onStatus: (stage) => advanceLifecycle(stage),
               });
               return settledHash as unknown as T;

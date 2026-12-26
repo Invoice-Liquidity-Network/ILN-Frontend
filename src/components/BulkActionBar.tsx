@@ -1,6 +1,10 @@
 import React, { useState } from 'react';
 import { Invoice, cancelInvoice, submitSignedTransaction } from '@/utils/soroban';
 import { useTransaction } from '@/hooks/useTransaction';
+import {
+  buildMoneyFlowOperationKey,
+  DuplicatePendingOperationError,
+} from '@/lib/pending-transactions';
 import { useWallet } from '@/context/WalletContext';
 import { useToast } from '@/context/ToastContext';
 import { tokenAmountToNumber } from '@/utils/format';
@@ -79,20 +83,37 @@ export default function BulkActionBar({
     let successCount = 0;
 
     for (const invoice of selectedInvoices) {
-      const result = await execute(
-        async (signTx) => {
-          const { tx } = await cancelInvoice(address, invoice.id);
-          return submitSignedTransaction({ tx, signTx });
-        },
-        {
-          title: `Cancelling invoice #${invoice.id.toString()}...`,
-          pendingMessage: 'Waiting for wallet signature...',
-          successTitle: 'Invoice cancelled',
-          successMessage: `Invoice #${invoice.id.toString()} was successfully cancelled.`,
+      const cancelOpKey = buildMoneyFlowOperationKey('cancel_invoice', invoice.id, address);
+      let result;
+      try {
+        result = await execute(
+          async (signTx) => {
+            const { tx } = await cancelInvoice(address, invoice.id);
+            return submitSignedTransaction({
+              tx,
+              signTx,
+              pendingLabel: cancelOpKey,
+              operationKey: cancelOpKey,
+              address,
+            });
+          },
+          {
+            expectedAction: 'cancel_invoice',
+            operationKey: cancelOpKey,
+            title: `Cancelling invoice #${invoice.id.toString()}...`,
+            pendingMessage: 'Waiting for wallet signature...',
+            successTitle: 'Invoice cancelled',
+            successMessage: `Invoice #${invoice.id.toString()} was successfully cancelled.`,
+          }
+        );
+      } catch (err) {
+        if (err instanceof DuplicatePendingOperationError) {
+          continue;
         }
-      );
+        throw err;
+      }
 
-      if (result) {
+      if (result && (typeof result !== 'object' || !('ok' in result) || result.ok)) {
         successCount++;
         setCancelProgress(successCount);
       }

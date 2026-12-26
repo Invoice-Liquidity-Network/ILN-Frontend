@@ -13,6 +13,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   assertOperationNotPending,
+  buildApprovalOperationKey,
+  buildMoneyFlowOperationKey,
+  buildSubmitInvoiceOperationKey,
   checkSubmissionIdempotency,
   deriveOperationKey,
   DuplicatePendingOperationError,
@@ -203,5 +206,51 @@ describe('reconcilePendingTransactions', () => {
     expect(calls).toBe(1);
     expect(a).toEqual(b);
     expect(a.confirmed).toEqual(['tx-concurrent']);
+  });
+
+  it('builds precise money-flow, submit, and approval operation keys (#1447)', () => {
+    const owner = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
+    const payer = 'GBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBRY';
+    const spender = 'CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC';
+    const tokenId = 'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC';
+
+    expect(buildMoneyFlowOperationKey('fund_invoice', 42n, owner, 1000n)).toBe(
+      `fund_invoice:42:${owner}:1000`
+    );
+    expect(buildMoneyFlowOperationKey('cancel_invoice', 42n, owner)).toBe(
+      `cancel_invoice:42:${owner}`
+    );
+    expect(
+      buildSubmitInvoiceOperationKey({
+        freelancer: owner,
+        payer,
+        amount: 5000n,
+        dueDate: 1900000000,
+        token: tokenId,
+      })
+    ).toBe(`submit_invoice:${owner}:${payer}:5000:1900000000:${tokenId}`);
+
+    const approvalInvoiceA = buildApprovalOperationKey({
+      tokenId,
+      spender,
+      owner,
+      amount: 1000n,
+    });
+    const approvalInvoiceB = buildApprovalOperationKey({
+      tokenId,
+      spender,
+      owner,
+      amount: 2500n,
+    });
+    recordPendingTransaction(
+      { hash: 'tx-approve-a', operationKey: approvalInvoiceA, label: approvalInvoiceA, address: owner },
+      storage
+    );
+
+    // Same approval is blocked while unsettled, but approval for another invoice amount in the same token is allowed.
+    expect(() => assertOperationNotPending(approvalInvoiceA, storage)).toThrow(
+      DuplicatePendingOperationError
+    );
+    expect(() => assertOperationNotPending(approvalInvoiceB, storage)).not.toThrow();
   });
 });
