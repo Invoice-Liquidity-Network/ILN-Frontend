@@ -49,13 +49,12 @@ const { getAllInvoicesMock, getInvoiceMock, fundInvoiceMock, submitSignedTransac
 vi.mock('@/utils/soroban', () => ({
   getAllInvoices: getAllInvoicesMock,
   getInvoice: (...args: unknown[]) => getInvoiceMock(...args),
+  getRemainingFundingAmount: (inv: { amount: bigint; amount_funded?: bigint }) => {
+    const funded = inv.amount_funded ?? 0n;
+    return inv.amount > funded ? inv.amount - funded : 0n;
+  },
   fundInvoice: (...args: unknown[]) => fundInvoiceMock(...args),
   submitSignedTransaction: (...args: unknown[]) => submitSignedTransactionMock(...args),
-}));
-
-const executeMock = vi.fn();
-vi.mock('@/hooks/useTransaction', () => ({
-  useTransaction: () => ({ execute: executeMock }),
 }));
 
 const isContractEventStreamingActiveMock = vi.fn(() => false);
@@ -75,6 +74,15 @@ vi.mock('@/context/WalletContext', () => ({
 
 vi.mock('@/context/ToastContext', () => ({
   useToast: () => ({ addToast: addToastMock }),
+}));
+
+const executeMock = vi.fn(async (tx: unknown) => {
+  const result = await submitSignedTransactionMock({ tx, signTx: walletState.signTx });
+  return { ok: true, result };
+});
+
+vi.mock('@/hooks/useTransaction', () => ({
+  useTransaction: () => ({ execute: executeMock }),
 }));
 
 function fakeQuery(data: unknown) {
@@ -203,26 +211,86 @@ describe('useFundInvoice', () => {
     expect(fundInvoiceMock).not.toHaveBeenCalled();
   });
 
-  it('builds the funding transaction and submits it through useTransaction', async () => {
+  it('builds the funding transaction for the remaining amount and submits it through useTransaction', async () => {
+    getInvoiceMock.mockResolvedValue({
+      id: 5n,
+      amount: 10_000_000_000n,
+      amount_funded: 4_000_000_000n,
+      status: 'PartiallyFunded',
+    });
     fundInvoiceMock.mockResolvedValue('unsigned-tx');
     executeMock.mockResolvedValue({ ok: true, result: { txHash: 'hash-1' } });
     const config = getConfig();
 
     const result = await config.mutationFn(5n);
-    expect(fundInvoiceMock).toHaveBeenCalledWith('GLPADDRESS', 5n);
+    expect(fundInvoiceMock).toHaveBeenCalledWith('GLPADDRESS', 5n, 6_000_000_000n);
     expect(executeMock).toHaveBeenCalledWith('unsigned-tx', {
       expectedAction: 'fund_invoice',
-      idempotencyKey: 'fund:5:GLPADDRESS',
+      idempotencyKey: 'fund:5:GLPADDRESS:6000000000',
     });
     expect(result).toEqual({ txHash: 'hash-1' });
   });
 
   it('rejects with the execution error when transaction submission fails', async () => {
+    getInvoiceMock.mockResolvedValue({
+      id: 5n,
+      amount: 10_000_000_000n,
+      amount_funded: 4_000_000_000n,
+      status: 'PartiallyFunded',
+    });
     fundInvoiceMock.mockResolvedValue('unsigned-tx');
     executeMock.mockResolvedValue({ ok: false, error: 'insufficient balance' });
     const config = getConfig();
 
     await expect(config.mutationFn(5n)).rejects.toThrow('insufficient balance');
+  });
+
+  it('optimistically marks the invoice as PartiallyFunded when funding a partial slice (#1440)', async () => {
+    const previous = [
+      { id: 5n, status: 'Pending', amount: 10_000_000_000n, amount_funded: 0n },
+    ];
+    queryClientMock.getQueryData.mockReturnValue(previous);
+    let updater: any;
+    queryClientMock.setQueryData.mockImplementation((_key, fn) => {
+      updater = fn;
+    });
+
+    const config = getConfig();
+    await config.onMutate({ invoiceId: 5n, amount: 4_000_000_000n });
+    expect(updater(previous)).toEqual([
+      { id: 5n, status: 'PartiallyFunded', amount: 10_000_000_000n, amount_funded: 4_000_000_000n },
+    ]);
+  });
+
+  it('optimistically marks the invoice as Funded in onMutate and returns a rollback snapshot', async () => {
+    const previous = [
+      { id: 5n, status: 'Pending' },
+      { id: 6n, status: 'Pending' },
+    ];
+    queryClientMock.getQueryData.mockReturnValue(previous);
+    let updater: any;
+    queryClientMock.setQueryData.mockImplementation((_key, fn) => {
+      updater = fn;
+    });
+
+    const config = getConfig();
+    const context = await config.onMutate(5n);
+
+    expect(queryClientMock.cancelQueries).toHaveBeenCalledWith({ queryKey: invoiceKeys.all });
+    expect(context).toEqual({ previousInvoices: previous });
+    expect(updater(previous)).toEqual([
+      { id: 5n, status: 'Funded' },
+      { id: 6n, status: 'Pending' },
+    ]);
+  });
+
+  it('skips the optimistic update when there is no cached data yet', async () => {
+    queryClientMock.getQueryData.mockReturnValue(undefined);
+    const config = getConfig();
+
+    const context = await config.onMutate(5n);
+    expect(context).toEqual({ previousInvoices: undefined });
+    expect(queryClientMock.setQueryData).not.toHaveBeenCalled();
   });
 
   it('invalidates the invoices query on settle', () => {

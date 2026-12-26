@@ -7,7 +7,13 @@ import { useToast } from '@/context/ToastContext';
 import { useTransaction } from '@/hooks/useTransaction';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
-import { getAllInvoices, Invoice, fundInvoice, submitSignedTransaction } from '@/utils/soroban';
+import {
+  getAllInvoices,
+  getRemainingFundingAmount,
+  Invoice,
+  fundInvoice,
+  submitSignedTransaction,
+} from '@/utils/soroban';
 import {
   formatAddress,
   formatTokenAmount,
@@ -121,9 +127,10 @@ export default function CompareInvoicesScreen() {
 
     setFundingInvoiceId(invoice.id.toString());
 
+    const remainingAmount = getRemainingFundingAmount(invoice);
     const result = await execute(
       async (signTx) => {
-        const tx = await fundInvoice(address, invoice.id);
+        const tx = await fundInvoice(address, invoice.id, remainingAmount);
         return submitSignedTransaction({ tx, signTx });
       },
       {

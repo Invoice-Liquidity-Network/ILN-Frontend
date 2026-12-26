@@ -132,7 +132,7 @@ export default function LPDashboard() {
   };
 
   const discoveryInvoicesList = useMemo(
-    () => invoices.filter((i) => i.status === 'Pending'),
+    () => invoices.filter((i) => i.status === 'Pending' || i.status === 'PartiallyFunded'),
     [invoices]
   );
   const { scores: payerScores, risks: payerRisks } = usePayerScores(discoveryInvoicesList);
@@ -290,7 +290,9 @@ export default function LPDashboard() {
     [filteredInvoices, sortKey, sortOrder, payerRisks]
   );
 
-  const discoveryInvoices = sortedInvoices.filter((i) => i.status === 'Pending');
+  const discoveryInvoices = sortedInvoices.filter(
+    (i) => i.status === 'Pending' || i.status === 'PartiallyFunded'
+  );
 
   const myFundedInvoicesBase = sortedInvoices.filter((i) => i.funder === address);
   const myFundedInvoices = useMemo(() => {
@@ -544,7 +546,7 @@ export default function LPDashboard() {
               bookmark
             </span>
           </button>
-          {inv.status === 'Pending' ? (
+          {inv.status === 'Pending' || inv.status === 'PartiallyFunded' ? (
             <button
               onClick={() => handleFund(inv)}
               className="bg-primary text-surface-container-lowest text-xs px-4 py-2 rounded-lg font-bold hover:bg-primary/90 shadow-sm active:scale-95 transition-all"
@@ -932,12 +934,50 @@ export default function LPDashboard() {
                             </div>
                           </td>
                           <td className="px-6 py-5 font-bold">
-                            <TokenAwareAmount
-                              amount={invoice.amount}
-                              invoice={invoice}
-                              tokenMap={tokenMap}
-                              defaultToken={defaultToken}
-                            />
+                            <div className="flex flex-col gap-1">
+                              <TokenAwareAmount
+                                amount={invoice.amount}
+                                invoice={invoice}
+                                tokenMap={tokenMap}
+                                defaultToken={defaultToken}
+                              />
+                              {(invoice.status === 'PartiallyFunded' ||
+                                (invoice.amount_funded !== undefined &&
+                                  invoice.amount_funded > 0n &&
+                                  invoice.amount_funded < invoice.amount)) && (
+                                <div
+                                  data-testid={`invoice-funding-progress-${invoice.id.toString()}`}
+                                  className="flex flex-col gap-1 pt-0.5"
+                                >
+                                  <div className="flex items-center gap-1.5">
+                                    <InvoiceStatusBadge status="PartiallyFunded" />
+                                    <span className="text-[11px] font-medium text-cyan-700 dark:text-cyan-300">
+                                      {invoice.amount > 0n
+                                        ? `${Number(((invoice.amount_funded ?? 0n) * 100n) / invoice.amount)}% funded`
+                                        : '0% funded'}
+                                    </span>
+                                  </div>
+                                  <div className="h-1.5 w-24 rounded-full bg-cyan-100 dark:bg-cyan-950 overflow-hidden">
+                                    <div
+                                      className="h-full bg-cyan-600 dark:bg-cyan-400"
+                                      style={{
+                                        width: `${
+                                          invoice.amount > 0n
+                                            ? Math.min(
+                                                100,
+                                                Number(
+                                                  ((invoice.amount_funded ?? 0n) * 100n) /
+                                                    invoice.amount
+                                                )
+                                              )
+                                            : 0
+                                        }%`,
+                                      }}
+                                    />
+                                  </div>
+                                </div>
+                              )}
+                            </div>
                           </td>
                           <td className="px-6 py-5">
                             <span className="bg-primary-container text-on-primary-container px-2 py-0.5 rounded text-xs font-bold">

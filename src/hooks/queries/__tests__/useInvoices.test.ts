@@ -51,6 +51,10 @@ vi.mock('@/hooks/useTransaction', () => ({
 vi.mock('@/utils/soroban', () => ({
   getAllInvoices: getAllInvoicesMock,
   getInvoice: (...args: unknown[]) => getInvoiceMock(...args),
+  getRemainingFundingAmount: (inv: { amount: bigint; amount_funded?: bigint }) => {
+    const funded = inv.amount_funded ?? 0n;
+    return inv.amount > funded ? inv.amount - funded : 0n;
+  },
   fundInvoice: (...args: unknown[]) => fundInvoiceMock(...args),
   submitSignedTransaction: (...args: unknown[]) => submitSignedTransactionMock(...args),
 }));
@@ -125,21 +129,33 @@ describe('useInvoices query hook', () => {
   });
 
   it('builds the funding transaction and submits it through useTransaction', async () => {
+    getInvoiceMock.mockResolvedValue({
+      id: 5n,
+      amount: 10_000_000_000n,
+      amount_funded: 4_000_000_000n,
+      status: 'PartiallyFunded',
+    });
     fundInvoiceMock.mockResolvedValue('unsigned-tx');
     executeMock.mockResolvedValue({ ok: true, result: 'tx-hash' });
     renderHook(() => useFundInvoice());
     const mutationConfig = useMutationMock.mock.calls[0][0];
 
     const result = await mutationConfig.mutationFn(5n);
-    expect(fundInvoiceMock).toHaveBeenCalledWith('GLPADDRESS', 5n);
+    expect(fundInvoiceMock).toHaveBeenCalledWith('GLPADDRESS', 5n, 6_000_000_000n);
     expect(executeMock).toHaveBeenCalledWith('unsigned-tx', {
       expectedAction: 'fund_invoice',
-      idempotencyKey: 'fund:5:GLPADDRESS',
+      idempotencyKey: 'fund:5:GLPADDRESS:6000000000',
     });
     expect(result).toBe('tx-hash');
   });
 
   it('rejects with the execution error when transaction submission fails', async () => {
+    getInvoiceMock.mockResolvedValue({
+      id: 5n,
+      amount: 10_000_000_000n,
+      amount_funded: 4_000_000_000n,
+      status: 'PartiallyFunded',
+    });
     fundInvoiceMock.mockResolvedValue('unsigned-tx');
     executeMock.mockResolvedValue({ ok: false, error: 'insufficient balance' });
     renderHook(() => useFundInvoice());
@@ -153,5 +169,36 @@ describe('useInvoices query hook', () => {
     const mutationConfig = useMutationMock.mock.calls[0][0];
     mutationConfig.onSettled();
     expect(queryClientMock.invalidateQueries).toHaveBeenCalledWith({ queryKey: invoiceKeys.all });
+  });
+
+  it('optimistically sets PartiallyFunded for a partial slice and Funded when reaching full amount (#1440)', async () => {
+    const previous = [
+      { id: 5n, status: 'Pending', amount: 10_000_000_000n, amount_funded: 0n },
+      { id: 6n, status: 'PartiallyFunded', amount: 10_000_000_000n, amount_funded: 4_000_000_000n },
+    ];
+    queryClientMock.getQueryData.mockReturnValue(previous);
+    let updater: any;
+    queryClientMock.setQueryData.mockImplementation((_key, fn) => {
+      updater = fn;
+    });
+
+    renderHook(() => useFundInvoice());
+    const mutationConfig = useMutationMock.mock.calls[0][0];
+
+    await mutationConfig.onMutate({ invoiceId: 5n, amount: 4_000_000_000n });
+    expect(updater(previous)[0]).toEqual({
+      id: 5n,
+      status: 'PartiallyFunded',
+      amount: 10_000_000_000n,
+      amount_funded: 4_000_000_000n,
+    });
+
+    await mutationConfig.onMutate({ invoiceId: 6n, amount: 6_000_000_000n });
+    expect(updater(previous)[1]).toEqual({
+      id: 6n,
+      status: 'Funded',
+      amount: 10_000_000_000n,
+      amount_funded: 10_000_000_000n,
+    });
   });
 });

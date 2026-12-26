@@ -50,6 +50,7 @@ export interface Invoice {
   freelancer: string;
   payer: string;
   amount: bigint;
+  amount_funded?: bigint;
   amount_paid?: bigint;
   due_date: bigint;
   discount_rate: number;
@@ -57,6 +58,17 @@ export interface Invoice {
   funded_at?: bigint;
   token?: string;
   whitelist?: string[];
+}
+
+/**
+ * Returns the remaining unfunded balance of an invoice in base units (bigint).
+ * Never returns a negative value.
+ */
+export function getRemainingFundingAmount(
+  invoice: Pick<Invoice, 'amount' | 'amount_funded'>
+): bigint {
+  const funded = invoice.amount_funded ?? 0n;
+  return invoice.amount > funded ? invoice.amount - funded : 0n;
 }
 
 export interface SubmittedInvoiceResult {
@@ -355,6 +367,9 @@ export function parseInvoice(native: unknown, options: ParseInvoiceOptions = {})
     freelancer,
     payer,
     amount,
+    ...(record.amount_funded !== undefined && record.amount_funded !== null
+      ? { amount_funded: requireBigInt(record, 'amount_funded', 'amount_funded') }
+      : {}),
     ...(record.amount_paid !== undefined && record.amount_paid !== null
       ? { amount_paid: requireBigInt(record, 'amount_paid', 'amount_paid') }
       : {}),
@@ -412,6 +427,29 @@ export async function getAllInvoices(): Promise<Invoice[]> {
   return invoices;
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function parseInvoiceFromNative(native: any): Invoice {
+  return {
+    id: BigInt(native.id ?? 0),
+    freelancer: String(native.freelancer ?? native.submitter ?? ''),
+    payer: String(native.payer ?? ''),
+    amount: BigInt(native.amount ?? 0),
+    amount_funded:
+      native.amount_funded !== undefined && native.amount_funded !== null
+        ? BigInt(native.amount_funded)
+        : 0n,
+    amount_paid:
+      native.amount_paid !== undefined && native.amount_paid !== null
+        ? BigInt(native.amount_paid)
+        : 0n,
+    due_date: BigInt(native.due_date ?? 0),
+    discount_rate: Number(native.discount_rate ?? 0),
+    status: parseStatus(native.status),
+    funder: native.funder ? String(native.funder) : undefined,
+    funded_at: native.funded_at ? BigInt(native.funded_at) : undefined,
+    token: native.token ? String(native.token) : undefined,
+  };
+}
 export async function listInvoicesBySubmitter(
   submitterAddress: string,
   page = 0,
@@ -783,19 +821,17 @@ export async function preflightInvoiceState(
   expected: Pick<Invoice, 'id' | 'status' | 'amount' | 'amount_paid'>
 ): Promise<Invoice> {
   const latest = await getInvoice(expected.id);
-  const remaining = (inv: Pick<Invoice, 'amount' | 'amount_paid'>) =>
+  const remainingPayment = (inv: Pick<Invoice, 'amount' | 'amount_paid'>) =>
     inv.amount - (inv.amount_paid ?? 0n);
 
-  if (latest.status !== expected.status || remaining(latest) !== remaining(expected)) {
+  if (
+    latest.status !== expected.status ||
+    remainingPayment(latest) !== remainingPayment(expected) ||
+    getRemainingFundingAmount(latest) !== getRemainingFundingAmount(expected)
+  ) {
     throw new InvoiceStateChangedError(latest);
   }
   return latest;
-}
-
-/** Returns the invoice amount — used to pass the correct funding amount to fund_invoice. */
-async function getInvoiceRequiredFunding(invoiceId: bigint): Promise<bigint> {
-  const invoice = await getInvoice(invoiceId);
-  return invoice.amount;
 }
 
 export async function getPayerScore(payerAddress: string): Promise<PayerScoreResult | null> {
@@ -1064,24 +1100,36 @@ export async function getAdminActions(limit: number = 50): Promise<AdminAction[]
 // ─── Write: fund invoice ──────────────────────────────────────────────────────
 
 /**
- * Builds a `fund_invoice` transaction.
+ * Builds a `fund_invoice` transaction for an explicit funding `amount` in base units.
  *
  * The deployed contract signature is
  * `fund_invoice(funder, invoice_id, fund_amount, require_oracle_verification: bool)`.
- * When `requireOracleVerification` is enabled the contract rejects funding if
- * the oracle feed is circuit-tripped from repeated staleness.
+ * Callers must pass the explicit amount to fund (typically the remaining unfunded
+ * balance or a smaller partial slice). When `requireOracleVerification` is enabled
+ * the contract rejects funding if the oracle feed is circuit-tripped from repeated staleness.
  */
 export async function fundInvoice(
   funder: string,
   invoice_id: bigint,
+  amount: bigint,
   options: { requireOracleVerification?: boolean; preflightedInvoice?: Invoice } = {}
 ) {
-  const requiredFunding =
-    options.preflightedInvoice?.amount ?? (await getInvoiceRequiredFunding(invoice_id));
+  if (amount <= 0n) {
+    throw new Error('Funding amount must be greater than zero.');
+  }
+  if (options.preflightedInvoice) {
+    const remaining = getRemainingFundingAmount(options.preflightedInvoice);
+    if (remaining <= 0n) {
+      throw new Error('Invoice is already fully funded.');
+    }
+    if (amount > remaining) {
+      throw new Error('Funding amount exceeds the remaining unfunded balance.');
+    }
+  }
   const params: xdr.ScVal[] = [
     Address.fromString(funder).toScVal(),
     nativeToScVal(invoice_id, { type: 'u64' }),
-    nativeToScVal(requiredFunding, { type: 'i128' }),
+    nativeToScVal(amount, { type: 'i128' }),
     xdr.ScVal.scvBool(options.requireOracleVerification ?? false),
   ];
 
