@@ -184,7 +184,7 @@ describe('governance rejected signature (#1062)', () => {
     );
 
     await expect(
-      vetoProposal(3, '0xdeclined', SIGNER, rejectSignTx, {
+      vetoProposal(3, '0x' + 'dd'.repeat(32), SIGNER, rejectSignTx, {
         simulate: okSimulation,
         onConfirmed,
         ...governanceWriteOptions(stub),

@@ -102,9 +102,10 @@ describe('governance cancellation leaves state unchanged', () => {
   it('vetoProposal adds no record when signing is declined', async () => {
     const stub = createGovernanceRpcStub();
     const historyBefore = getVetoHistory(3);
+    const reasonHash = '0x' + '11'.repeat(32);
 
     await expect(
-      vetoProposal(3, '0xreason', SIGNER, decliningSignTx(), governanceWriteOptions(stub))
+      vetoProposal(3, reasonHash, SIGNER, decliningSignTx(), governanceWriteOptions(stub))
     ).rejects.toThrow(/USER_REJECTED/i);
 
     expect(getVetoHistory(3)).toEqual(historyBefore);
@@ -113,12 +114,13 @@ describe('governance cancellation leaves state unchanged', () => {
 
   it('vetoProposal adds no record for another proposal when signing is declined', async () => {
     const stub = createGovernanceRpcStub();
+    const reasonHash = '0x' + '22'.repeat(32);
     // Proposal creation is on-chain now, so veto an existing active proposal.
     const target = 6;
     expect((await fetchProposal(target))?.status).toBe('Active');
     const historyBefore = getVetoHistory(target);
     await expect(
-      vetoProposal(target, '0xreason', SIGNER, decliningSignTx(), governanceWriteOptions(stub))
+      vetoProposal(target, reasonHash, SIGNER, decliningSignTx(), governanceWriteOptions(stub))
     ).rejects.toThrow(/USER_REJECTED/i);
     expect(getVetoHistory(target)).toEqual(historyBefore);
     expect((await fetchProposal(target))?.status).toBe('Active');

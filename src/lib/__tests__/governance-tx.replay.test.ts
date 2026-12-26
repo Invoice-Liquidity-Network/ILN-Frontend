@@ -50,7 +50,7 @@ function makeServer(getTransaction = vi.fn(async () => ({ status: SUCCESS, ledge
 const run = (rpcServer: any, signTx = vi.fn(async (xdr: string) => xdr)) =>
   executeGovernanceMutation({
     method: 'execute_proposal',
-    args: [Address.fromString(SIGNER).toScVal(), nativeToScVal(7, { type: 'u64' })],
+    args: [nativeToScVal(7, { type: 'u64' })],
     signerAddress: SIGNER,
     signTx,
     operationKey: OPERATION_KEY,
